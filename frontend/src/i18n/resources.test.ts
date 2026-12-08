@@ -63,6 +63,13 @@ describe('translation resources', () => {
     expect(html).not.toMatch(/\{\{|portfolio\.projects|skills\.categories/);
     expect(html).toContain(`aria-label="${language === 'zh' ? '切换到英文' : 'Switch to Chinese'}"`);
     expect(html).not.toContain(`aria-label="${language === 'zh' ? '切换到中文' : 'Switch to English'}"`);
+    const playground = html.match(/<section id="playground"[\s\S]*?<\/section>/)?.[0] ?? '';
+    expect(playground).toContain('MeowBook');
+    expect(playground).toContain('/playground/meow-book.png');
+    const mekkLink = 'href="https://kooteefamily.com/mekk"';
+    const meowBookLink = 'href="https://kooteefamily.com/meow-book/"';
+    expect(playground).toContain(mekkLink);
+    expect(playground.indexOf(meowBookLink)).toBeGreaterThan(playground.indexOf(mekkLink));
   });
 
   it('translates every portfolio entry while preserving metadata and the English source', async () => {
@@ -86,7 +93,11 @@ describe('translation resources', () => {
       expect(experience.responsibilities).toHaveLength(original.workExperiences[index].responsibilities.length);
       for (const responsibility of experience.responsibilities) expect(responsibility).toMatch(/[\u4e00-\u9fff]/);
     }
-    expect(displayed.playgroundProjects[0].description).toMatch(/[\u4e00-\u9fff]/);
+    for (const [index, project] of displayed.playgroundProjects.entries()) {
+      expect(project.description).toMatch(/[\u4e00-\u9fff]/);
+      expect(project.image).toBe(original.playgroundProjects[index].image);
+      expect(project.link).toBe(original.playgroundProjects[index].link);
+    }
 
     await instance.changeLanguage('en');
     renderToStaticMarkup(createElement(I18nextProvider, { i18n: instance }, createElement(Probe)));

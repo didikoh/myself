@@ -571,4 +571,15 @@ export const playgroundProjects: PlaygroundProject[] = [
     technologies: ["React", "TypeScript", "Vite", "PixiJS"],
     link: "https://kooteefamily.com/mekk",
   },
+  {
+    id: "meow-book",
+    title: "MeowBook",
+    description:
+      "MeowBook is a community cat yearbook. Browse cat portraits and stories, or give your own cat a page with photos and personality traits.",
+    image: "/playground/meow-book.png",
+    imageVariant: "logo",
+    icon: "",
+    technologies: ["React", "TypeScript", "PHP", "MySQL"],
+    link: "https://kooteefamily.com/meow-book/",
+  },
 ];

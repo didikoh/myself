@@ -83,6 +83,7 @@ export interface PlaygroundProject {
   title: string;
   description: string;
   image: string;
+  imageVariant?: 'logo';
   icon: string;
   technologies: string[];
   link?: string;

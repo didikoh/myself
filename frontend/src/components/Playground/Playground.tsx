@@ -26,7 +26,7 @@ const Playground: React.FC = () => {
         {playgroundProjects.length > 0 ? (
           <div className={styles.projectsGrid}>
             {playgroundProjects.map((project, index) => (
-              <motion.div
+              <motion.article
                 key={project.id}
                 className={styles.projectCard}
                 initial={{ opacity: 0, y: 30 }}
@@ -35,10 +35,10 @@ const Playground: React.FC = () => {
                 transition={{ duration: 0.5, delay: index * 0.1 }}
                 whileHover={{ y: -10 }}
               >
-                <div className={styles.cardImage}>
+                <div className={project.imageVariant === "logo" ? `${styles.cardImage} ${styles.cardImageLogo}` : styles.cardImage}>
                   <img
                     src={getPublicAssetUrl(project.image)}
-                    alt={project.title}
+                    alt={project.imageVariant === "logo" ? "" : project.title}
                   />
                   <div className={styles.imageOverlay}>
                     <span className={styles.projectIcon}>{project.icon}</span>
@@ -64,13 +64,14 @@ const Playground: React.FC = () => {
                       href={project.link}
                       target="_blank"
                       rel="noopener noreferrer"
+                      aria-label={`${t("playground.viewProject")} ${project.title}`}
                       className={styles.projectLink}
                     >
                       {t("playground.viewProject")} →
                     </a>
                   )}
                 </div>
-              </motion.div>
+              </motion.article>
             ))}
           </div>
         ) : (

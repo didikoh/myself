@@ -401,6 +401,15 @@ export const portfolioKnowledge: KnowledgeChunk[] = [
     priority: 9,
   },
   {
+    id: "project-meow-book",
+    category: "projects",
+    title: "MeowBook",
+    content:
+      "MeowBook is a community yearbook for cats. Visitors can browse cat profiles and stories or create a page for their own cat with photos and personality traits. It uses React, TypeScript, PHP, and MySQL and is available at https://kooteefamily.com/meow-book/",
+    keywords: ["project", "playground", "personal project", "MeowBook", "Meow Book", "cat yearbook"],
+    priority: 7,
+  },
+  {
     id: "project-mekk",
     category: "projects",
     title: "Mekk playground project",

@@ -120,15 +120,20 @@ test("backend project records cover all frontend project technologies and links"
     }
   }
 
-  assert.equal(playgroundProjects.length, 1);
-  const playgroundKnowledge = searchableText("project-mekk");
-  for (const expected of [
-    ...playgroundProjects[0].technologies,
-    playgroundProjects[0].link,
-  ]) {
-    assert.ok(
-      playgroundKnowledge.includes(normalize(expected)),
-      `Mekk backend record is missing: ${expected}`,
-    );
+  const chunkByPlaygroundId: Record<string, string> = {
+    "meow-book": "project-meow-book",
+    "1": "project-mekk",
+  };
+
+  for (const project of playgroundProjects) {
+    const knowledge = searchableText(chunkByPlaygroundId[project.id]);
+    const publicUrls = project.link ? [project.link] : [];
+
+    for (const expected of [...project.technologies, ...publicUrls]) {
+      assert.ok(
+        knowledge.includes(normalize(expected)),
+        `${project.title} backend record is missing: ${expected}`,
+      );
+    }
   }
 });

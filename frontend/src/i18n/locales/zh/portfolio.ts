@@ -166,6 +166,11 @@ const portfolio = {
     },
   },
   playgroundProjects: {
+    "meow-book": {
+      title: english.playgroundProjects["meow-book"].title,
+      description:
+        "MeowBook 是一本由社区共同编写的猫咪纪念册。你可以浏览猫咪的照片和故事，也可以为自家猫咪创建专属页面，记录它的个性和日常照片。",
+    },
     "1": {
       title: english.playgroundProjects["1"].title,
       description:
