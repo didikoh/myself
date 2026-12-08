@@ -576,7 +576,7 @@ export const playgroundProjects: PlaygroundProject[] = [
     title: "MeowBook",
     description:
       "MeowBook is a community cat yearbook. Browse cat portraits and stories, or give your own cat a page with photos and personality traits.",
-    image: "/playground/meow-book.png",
+    image: "/playground/meow-book.png?v=20261208",
     imageVariant: "logo",
     icon: "",
     technologies: ["React", "TypeScript", "PHP", "MySQL"],
