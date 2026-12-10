@@ -12,6 +12,7 @@ import Skills from '../components/Skills/Skills';
 import Experience from '../components/Experience/Experience';
 import Projects from '../components/Projects/Projects';
 import Playground from '../components/Playground/Playground';
+import Lab from '../components/Lab/Lab';
 import Contact from '../components/Contact/Contact';
 import Navbar from '../components/Navbar/Navbar';
 
@@ -51,10 +52,10 @@ describe('translation resources', () => {
   it.each(['en', 'zh'] as const)('%s renders all displayed sections with translated content', async (language) => {
     const instance = await instanceFor(language);
     const html = renderToStaticMarkup(createElement(I18nextProvider, { i18n: instance },
-      ...[Navbar, Home, About, Skills, Experience, Projects, Playground, Contact].map((Component, index) => createElement(Component, { key: index })),
+      ...[Navbar, Home, About, Skills, Experience, Projects, Playground, Lab, Contact].map((Component, index) => createElement(Component, { key: index })),
     ));
     const expected = language === 'zh'
-      ? ['查看项目', '关于我', '我的技能成长历程', '工作经历', '我的项目', '创意实验室', '给我留言', '游戏开发者与 Web 开发者', '2024 年 9 月']
+      ? ['查看项目', '关于我', '我的技能成长历程', '工作经历', '我的项目', '创意乐园', '给我留言', '游戏开发者与 Web 开发者', '2024 年 9 月']
       : ['View Projects', 'About Me', 'My Skills Journey', 'Work Experience', 'My Projects', 'Playground', 'Send me a message', original.personalInfo.title, 'September 2024'];
     for (const text of expected) {
       const escaped = renderToStaticMarkup(createElement('span', null, text)).slice(6, -7);
@@ -70,6 +71,13 @@ describe('translation resources', () => {
     const meowBookLink = 'href="https://kooteefamily.com/meow-book/"';
     expect(playground).toContain(mekkLink);
     expect(playground.indexOf(meowBookLink)).toBeGreaterThan(playground.indexOf(mekkLink));
+    expect(html).toContain('href="#lab"');
+    const lab = html.match(/<section id="lab"[\s\S]*?<\/section>/)?.[0] ?? '';
+    expect(lab).toContain('>Lab</h2>');
+    expect(lab).toContain(language === 'zh' ? '轮圈搭配可视化工具' : 'Rim Fitment Visualizer');
+    expect(lab).toContain(language === 'zh' ? '体验 2D 版' : 'Try the 2D demo');
+    expect(lab).toContain('href="https://rim-fitment-visualizer.vercel.app/explore"');
+    expect(lab).toContain('/lab/rim-fitment-visualizer.webp');
   });
 
   it('translates every portfolio entry while preserving metadata and the English source', async () => {

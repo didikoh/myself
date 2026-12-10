@@ -25,11 +25,20 @@ const interactive = {
     },
   },
   playground: {
-    title: '创意实验室',
+    title: '创意乐园',
     subtitle: '在这些个人项目与实验作品中，我探索新想法，享受编程的乐趣',
     viewProject: '查看项目',
     comingSoon: '即将推出！',
     comingSoonDescription: '更多有趣的项目正在准备中，敬请期待！',
+  },
+  lab: {
+    title: 'Lab',
+    rimFitment: {
+      title: '轮圈搭配可视化工具',
+      description: '预览 Honda Civic 和 Proton X50 换上不同款式、尺寸轮圈后的效果。最新的 3D 原型支持环绕查看车身和调节轮圈转速。',
+      imageAlt: '装有黑色多辐式轮圈的灰色 Honda Civic',
+      demo: '体验 2D 版',
+    },
   },
   contact: {
     title: '联系我',

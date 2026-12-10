@@ -31,6 +31,15 @@ const interactive = {
     comingSoon: 'Coming Soon!',
     comingSoonDescription: 'Exciting projects are on the way. Stay tuned!',
   },
+  lab: {
+    title: 'Lab',
+    rimFitment: {
+      title: 'Rim Fitment Visualizer',
+      description: 'Preview different wheel styles and sizes on a Honda Civic or Proton X50. The latest 3D prototype lets you orbit the car and adjust how fast the wheels spin.',
+      imageAlt: 'Gray Honda Civic fitted with black multi-spoke rims',
+      demo: 'Try the 2D demo',
+    },
+  },
   contact: {
     title: 'Get In Touch',
     subtitle: "I'm always excited to discuss new opportunities, interesting projects, or just chat about technology and cats! 🐱",

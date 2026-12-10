@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('prerenders deterministically without browser APIs and excludes project/playground data', async () => {
+it('prerenders deterministically without browser APIs and excludes Projects, Playground, and Lab cards', async () => {
   vi.stubGlobal('window', undefined);
   vi.stubGlobal('document', undefined);
   vi.stubGlobal('navigator', undefined);
@@ -18,6 +18,7 @@ it('prerenders deterministically without browser APIs and excludes project/playg
   for (const section of ['home', 'about', 'skills', 'experience', 'projects', 'playground', 'contact']) {
     expect(html).toContain(`id="${section}"`);
   }
+  expect(html).toContain('<section id="lab"></section>');
   expect(html).not.toContain('portfolio.projects.');
   for (const [sectionId, entries] of [
     ['projects', projects.filter(project => project.id !== '')],

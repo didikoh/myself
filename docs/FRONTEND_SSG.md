@@ -3,12 +3,12 @@
 Run `npm run build` in `frontend/`. TypeScript and the normal Vite client build
 run first. `scripts/prerender.mjs` then uses Vite's SSR build and React's
 `renderToString` to insert the full initial application into `dist/index.html`.
-The script verifies portfolio text, all seven section anchors, exclusion of
-project/playground collection data, and SEO metadata before
+The script verifies portfolio text, all section anchors, exclusion of
+the Projects, Playground, and Lab cards, and SEO metadata before
 writing the result. Its temporary server bundle is removed, including on failure.
 No new packages or runtime server are required.
 
-Projects and Playground are intentionally client-rendered. `App` uses
+Projects, Playground, and Lab are intentionally client-rendered. `App` uses
 `useSyncExternalStore` with a false server snapshot and true client snapshot:
 the server and first hydration pass emit only their empty section anchors,
 then the existing interactive components mount on the client. Their titles,

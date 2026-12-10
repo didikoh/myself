@@ -28,6 +28,7 @@ try {
   for (const section of ['home', 'about', 'skills', 'experience', 'projects', 'playground', 'contact']) {
     assert(markup.includes(`id="${section}"`), `Missing prerendered section: ${section}`);
   }
+  assert(markup.includes('<section id="lab"></section>'), 'Lab must prerender only its section anchor');
   assert(markup.includes('Koh Wei Zhen'), 'Missing portfolio identity');
   assert(markup.includes('Software developer experienced'), 'Missing portfolio description');
   for (const [sectionId, entries] of [
@@ -50,7 +51,7 @@ try {
   // A callback preserves literal dollar sequences in rendered portfolio text.
   const html = template.replace(placeholder, () => `<div id="root" data-prerendered="en">${markup}</div>`);
   await writeFile(indexPath, html);
-  console.log(`Prerender verified: portfolio content and SEO metadata; project/playground data excluded (${Buffer.byteLength(html)} bytes).`);
+  console.log(`Prerender verified: portfolio content and SEO metadata; Projects, Playground, and Lab cards excluded (${Buffer.byteLength(html)} bytes).`);
 } finally {
   // Only remove the unique directory created above, outside the deployable dist.
   assert(dirname(temporaryOutput) === join(root, 'node_modules'));

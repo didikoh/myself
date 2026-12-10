@@ -8,6 +8,7 @@ import Experience from './components/Experience/Experience';
 import Skills from './components/Skills/Skills';
 import Projects from './components/Projects/Projects';
 import Playground from './components/Playground/Playground';
+import Lab from './components/Lab/Lab';
 import Contact from './components/Contact/Contact';
 import Chatbot from './components/Chatbot/Chatbot';
 import './App.css';
@@ -35,6 +36,7 @@ const App: React.FC = () => {
         <Experience />
         {showProjectContent ? <Projects /> : <section id="projects" />}
         {showProjectContent ? <Playground /> : <section id="playground" />}
+        {showProjectContent ? <Lab /> : <section id="lab" />}
         <Contact />
       </main>
       <Chatbot />
