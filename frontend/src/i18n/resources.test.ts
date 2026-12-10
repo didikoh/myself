@@ -77,7 +77,7 @@ describe('translation resources', () => {
     expect(lab).toContain(language === 'zh' ? '轮圈搭配可视化工具' : 'Rim Fitment Visualizer');
     expect(lab).toContain(language === 'zh' ? '体验 2D 版' : 'Try the 2D demo');
     expect(lab).toContain('href="https://rim-fitment-visualizer.vercel.app/explore"');
-    expect(lab).toContain('/lab/rim-fitment-visualizer.webp');
+    expect(lab).toContain('/lab/rim-fitment-visualizer.webp?v=20261210');
   });
 
   it('translates every portfolio entry while preserving metadata and the English source', async () => {

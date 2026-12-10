@@ -30,7 +30,7 @@ export default function Lab() {
         </div>
         <img
           className={styles.preview}
-          src={getPublicAssetUrl('lab/rim-fitment-visualizer.webp')}
+          src={getPublicAssetUrl('lab/rim-fitment-visualizer.webp?v=20261210')}
           alt={t('lab.rimFitment.imageAlt')}
           width={1676}
           height={938}
