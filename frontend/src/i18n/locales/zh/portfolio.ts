@@ -70,7 +70,7 @@ const portfolio = {
         "使用 React 和 Babylon.js 开发的 3D 浏览器，结合整层剖面视图、交互式楼层切换、户型浏览与鸟瞰视角，带来沉浸式建筑探索体验。",
     },
     "7": {
-      title: "（演示）Collectiv Lnad - Celora 3D",
+      title: "Collectiv Land - Celora 3D",
       description:
         "以 React 和 Babylon.js 打造的游戏式 3D 房产探索平台，提供户型与朝向筛选、楼层剖面图浏览、设施探索，并整合 Pano2VR 楼层视图，呈现流畅统一的体验。",
     },

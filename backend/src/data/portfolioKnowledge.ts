@@ -340,10 +340,10 @@ export const portfolioKnowledge: KnowledgeChunk[] = [
   {
     id: "project-celora-3d",
     category: "projects",
-    title: "Collectiv Land — Celora 3D demo",
+    title: "Collectiv Land — Celora 3D",
     content:
-      "A game-like React and Babylon.js property explorer with type and orientation filters, sectional floor-plan browsing, facility exploration, and Pano2VR level views. Technologies: React, TypeScript, Babylon.js, Pano2VR. Demo: https://goprop360.com/demo/celora/.",
-    keywords: ["project", "Collectiv Land", "Celora", "3D demo", "property explorer"],
+      "A game-like React and Babylon.js property explorer with type and orientation filters, sectional floor-plan browsing, facility exploration, and Pano2VR level views. Technologies: React, TypeScript, Babylon.js, Pano2VR. Website: https://goprop.ai/go540/celora.",
+    keywords: ["project", "Collectiv Land", "Celora", "Web 3D", "property explorer"],
     priority: 5,
   },
   {
@@ -360,7 +360,7 @@ export const portfolioKnowledge: KnowledgeChunk[] = [
     category: "projects",
     title: "GoProp Platform",
     content:
-      "A full-stack real-estate platform with interactive 3D visuals and region-based facility, landmark, amenity, and property information across multiple cities. It includes LLM integration. Technologies: React, TypeScript, PHP, MySQL, LLM Integration, Babylon.js. Website: https://goprop.ai/my.",
+      "A full-stack real-estate platform with interactive 3D visuals and region-based facility, landmark, amenity, and property information across multiple cities. It includes LLM integration. Technologies: React, TypeScript, PHP, MySQL, LLM Integration, Babylon.js. Website: https://goprop.ai/platform.",
     keywords: ["project", "GoProp", "platform", "LLM", "real estate", "full stack"],
     priority: 8,
   },

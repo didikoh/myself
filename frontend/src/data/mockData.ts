@@ -229,7 +229,7 @@ export const projects: Project[] = [
   },
   {
     id: "7",
-    title: "(DEMO) Collectiv Lnad - Celora 3D",
+    title: "Collectiv Land - Celora 3D",
     description:
       "A game-like 3D property explorer built with React and Babylon.js, offering interactive type and orientation filters, sectional floor-plan browsing, facility exploration, and integrated Pano2VR level views for a seamless, fully unified experience.",
     images: [
@@ -240,9 +240,9 @@ export const projects: Project[] = [
     technologies: ["React", "TypeScript", "Babylon.js", "Pano2VR"],
     links: [
       {
-        type: "demo",
-        url: "https://goprop360.com/demo/celora/",
-        label: "Demo",
+        type: "website",
+        url: "https://goprop.ai/go540/celora",
+        label: "Website",
       },
     ],
     featured: false,
@@ -290,7 +290,7 @@ export const projects: Project[] = [
     links: [
       {
         type: "website",
-        url: "https://goprop.ai/my",
+        url: "https://goprop.ai/platform",
         label: "Website",
       },
       {
