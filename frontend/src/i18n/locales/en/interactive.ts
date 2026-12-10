@@ -37,7 +37,7 @@ const interactive = {
       title: 'Rim Fitment Visualizer',
       description: 'Preview different wheel styles and sizes on a Honda Civic or Proton X50. The latest 3D prototype lets you orbit the car and adjust how fast the wheels spin.',
       imageAlt: 'Gray Honda Civic fitted with black multi-spoke rims',
-      demo: 'Try the 2D demo',
+      demo: 'Try demo',
     },
   },
   contact: {

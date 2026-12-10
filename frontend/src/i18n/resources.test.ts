@@ -75,7 +75,7 @@ describe('translation resources', () => {
     const lab = html.match(/<section id="lab"[\s\S]*?<\/section>/)?.[0] ?? '';
     expect(lab).toContain('>Lab</h2>');
     expect(lab).toContain(language === 'zh' ? '轮圈搭配可视化工具' : 'Rim Fitment Visualizer');
-    expect(lab).toContain(language === 'zh' ? '体验 2D 版' : 'Try the 2D demo');
+    expect(lab).toContain(language === 'zh' ? '体验演示' : 'Try demo');
     expect(lab).toContain('href="https://rim-fitment-visualizer.vercel.app/explore"');
     expect(lab).toContain('/lab/rim-fitment-visualizer.webp?v=20261210');
   });
