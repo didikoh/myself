@@ -78,6 +78,9 @@ describe('translation resources', () => {
     expect(lab).toContain(language === 'zh' ? '体验演示' : 'Try demo');
     expect(lab).toContain('href="https://rim-fitment-visualizer.vercel.app/explore"');
     expect(lab).toContain('/lab/rim-fitment-visualizer.webp?v=20261210');
+    expect(lab).toContain('>Pixel Grid Studio</h3>');
+    expect(lab).toContain(language === 'zh' ? '在 GitHub 查看' : 'View on GitHub');
+    expect(lab).toContain('href="https://github.com/didikoh/text-to-pixel-grid-editor"');
   });
 
   it('translates every portfolio entry while preserving metadata and the English source', async () => {

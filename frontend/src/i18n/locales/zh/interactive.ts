@@ -37,7 +37,12 @@ const interactive = {
       title: '轮圈搭配可视化工具',
       description: '预览 Honda Civic 和 Proton X50 换上不同款式、尺寸轮圈后的效果。最新的 3D 原型支持环绕查看车身和调节轮圈转速。',
       imageAlt: '装有黑色多辐式轮圈的灰色 Honda Civic',
-      demo: '体验演示',
+      linkLabel: '体验演示',
+    },
+    pixelGridStudio: {
+      title: 'Pixel Grid Studio',
+      description: '一款开源的 Windows 像素画编辑器，支持图层绘制和逐帧动画。作品可保存为 .pixel.json，并导出为 PNG 或精灵图集。',
+      linkLabel: '在 GitHub 查看',
     },
   },
   contact: {

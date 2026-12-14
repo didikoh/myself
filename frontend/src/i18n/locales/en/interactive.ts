@@ -37,7 +37,12 @@ const interactive = {
       title: 'Rim Fitment Visualizer',
       description: 'Preview different wheel styles and sizes on a Honda Civic or Proton X50. The latest 3D prototype lets you orbit the car and adjust how fast the wheels spin.',
       imageAlt: 'Gray Honda Civic fitted with black multi-spoke rims',
-      demo: 'Try demo',
+      linkLabel: 'Try demo',
+    },
+    pixelGridStudio: {
+      title: 'Pixel Grid Studio',
+      description: 'An open-source Windows pixel art editor for drawing in layers and animating frame by frame. Save artwork as .pixel.json and export PNGs or sprite sheets.',
+      linkLabel: 'View on GitHub',
     },
   },
   contact: {
