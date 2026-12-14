@@ -34,6 +34,15 @@ export default function Lab() {
       <div className={styles.cards}>
         {labProjects.map(({ id, technologies, href, LinkIcon, image }) => (
           <article key={id} className={styles.card}>
+            <img
+              className={image.isLogo ? `${styles.preview} ${styles.logoPreview}` : styles.preview}
+              src={image.src}
+              alt={image.isLogo ? '' : t(`lab.${id}.imageAlt`)}
+              width={image.width}
+              height={image.height}
+              loading="lazy"
+              decoding="async"
+            />
             <div className={styles.content}>
               <h3 className={styles.projectTitle}>{t(`lab.${id}.title`)}</h3>
               <p className={styles.description}>{t(`lab.${id}.description`)}</p>
@@ -50,15 +59,6 @@ export default function Lab() {
                 <LinkIcon aria-hidden="true" />
               </a>
             </div>
-            <img
-              className={image.isLogo ? `${styles.preview} ${styles.logoPreview}` : styles.preview}
-              src={image.src}
-              alt={image.isLogo ? '' : t(`lab.${id}.imageAlt`)}
-              width={image.width}
-              height={image.height}
-              loading="lazy"
-              decoding="async"
-            />
           </article>
         ))}
       </div>
