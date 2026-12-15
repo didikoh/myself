@@ -81,6 +81,11 @@ describe('translation resources', () => {
     expect(lab).toContain('>Pixel Grid Studio</h3>');
     expect(lab).toContain(language === 'zh' ? '在 GitHub 查看' : 'View on GitHub');
     expect(lab).toContain('href="https://github.com/didikoh/text-to-pixel-grid-editor"');
+    const studioTitle = language === 'zh' ? 'AI 桌游设计实验室' : 'AI Board Game Studio';
+    const githubLabel = language === 'zh' ? '在 GitHub 查看' : 'View on GitHub';
+    expect(lab).toContain(`>${studioTitle}</h3>`);
+    expect(lab).toContain(`aria-label="${githubLabel} — ${studioTitle}"`);
+    expect(lab).toContain('href="https://github.com/didikoh/ai-board-game-studio"');
   });
 
   it('translates every portfolio entry while preserving metadata and the English source', async () => {

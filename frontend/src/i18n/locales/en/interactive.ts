@@ -44,6 +44,12 @@ const interactive = {
       description: 'An open-source Windows pixel art editor for drawing in layers and animating frame by frame. Save artwork as .pixel.json and export PNGs or sprite sheets.',
       linkLabel: 'View on GitHub',
     },
+    boardGameStudio: {
+      title: 'AI Board Game Studio',
+      description: 'A team of AI agents drafts rules, simulates a playtest and checks game balance. Review each step, revise the design and export a Markdown rulebook.',
+      imageAlt: 'The Cats in Boxes design brief, AI team discussion and revised game rules in the studio',
+      linkLabel: 'View on GitHub',
+    },
   },
   contact: {
     title: 'Get In Touch',

@@ -44,6 +44,12 @@ const interactive = {
       description: '一款开源的 Windows 像素画编辑器，支持图层绘制和逐帧动画。作品可保存为 .pixel.json，并导出为 PNG 或精灵图集。',
       linkLabel: '在 GitHub 查看',
     },
+    boardGameStudio: {
+      title: 'AI 桌游设计实验室',
+      description: '输入一个桌游点子，让多个 AI 智能体分工起草规则、模拟试玩并分析游戏平衡性。你可以逐步审核和修改设计，最后导出 Markdown 规则书。',
+      imageAlt: '工作台展示《猫咪抢纸箱》的设计需求、AI 团队讨论和修订后的游戏规则',
+      linkLabel: '在 GitHub 查看',
+    },
   },
   contact: {
     title: '联系我',

@@ -1,5 +1,6 @@
 import { FiArrowUpRight, FiGithub } from 'react-icons/fi';
 import { useTranslation } from 'react-i18next';
+import boardGameStudioPreview from '../../assets/ai-board-game-studio.jpg';
 import pixelGridStudioIcon from '../../assets/pixel-grid-studio.png';
 import { getPublicAssetUrl } from '../../utils/publicAssetUrl';
 import styles from './Lab.module.css';
@@ -21,7 +22,14 @@ const labProjects = [
     technologies: ['Tauri', 'React', 'TypeScript'],
     href: 'https://github.com/didikoh/text-to-pixel-grid-editor',
     LinkIcon: FiGithub,
-    image: { src: pixelGridStudioIcon, width: 256, height: 256, isLogo: true },
+    image: { src: pixelGridStudioIcon, width: 256, height: 256, className: styles.logoPreview, decorative: true },
+  },
+  {
+    id: 'boardGameStudio',
+    technologies: ['Next.js', 'TypeScript', 'Ollama'],
+    href: 'https://github.com/didikoh/ai-board-game-studio',
+    LinkIcon: FiGithub,
+    image: { src: boardGameStudioPreview, width: 1920, height: 945, className: styles.screenshotPreview },
   },
 ];
 
@@ -35,9 +43,9 @@ export default function Lab() {
         {labProjects.map(({ id, technologies, href, LinkIcon, image }) => (
           <article key={id} className={styles.card}>
             <img
-              className={image.isLogo ? `${styles.preview} ${styles.logoPreview}` : styles.preview}
+              className={image.className ?? styles.preview}
               src={image.src}
-              alt={image.isLogo ? '' : t(`lab.${id}.imageAlt`)}
+              alt={image.decorative ? '' : t(`lab.${id}.imageAlt`)}
               width={image.width}
               height={image.height}
               loading="lazy"
@@ -52,6 +60,7 @@ export default function Lab() {
               <a
                 className={styles.projectLink}
                 href={href}
+                aria-label={`${t(`lab.${id}.linkLabel`)} — ${t(`lab.${id}.title`)}`}
                 target="_blank"
                 rel="noopener noreferrer"
               >

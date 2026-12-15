@@ -97,9 +97,16 @@
 }
 
 .logoPreview {
+  composes: preview;
   object-fit: scale-down;
   padding: 2.25rem;
   background: #eaf4f7;
+}
+
+.screenshotPreview {
+  composes: preview;
+  object-fit: contain;
+  background: #faf7f2;
 }
 
 @media (max-width: 768px) {
