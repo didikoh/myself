@@ -201,7 +201,8 @@ test("handleChat sends recent turns and retrieved facts to Helium by default", a
     ]);
     const current = request.contents.at(-1);
     assert.equal(current.role, "user");
-    assert.match(request.systemInstruction.parts[1].text, /^RETRIEVED PORTFOLIO DATA[\s\S]*TypeScript/);
+    assert.equal(request.systemInstruction.parts.length, 1);
+    assert.match(request.systemInstruction.parts[0].text, /\nRETRIEVED PORTFOLIO DATA[\s\S]*TypeScript/);
     assert.deepEqual(current.parts, [{ text: "Does he use TypeScript?" }]);
     assert.deepEqual(request.generationConfig, {
       thinkingConfig: { thinkingLevel: "MINIMAL" },

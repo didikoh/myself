@@ -1,4 +1,5 @@
 import {
+  ApiError,
   GoogleGenAI,
   HarmBlockThreshold,
   HarmCategory,
@@ -261,9 +262,7 @@ export async function handleChat(req: Request, res: Response) {
         { role: "user", parts: [{ text: lastUserMessage.content }] },
       ],
       config: {
-        systemInstruction: {
-          parts: [{ text: systemPrompt }, { text: retrieved.context }],
-        },
+        systemInstruction: `${systemPrompt}\n\n${retrieved.context}`,
         abortSignal: abortController.signal,
         maxOutputTokens: isHelium ? 32_768 : 1_000,
         thinkingConfig: isHelium
@@ -394,7 +393,10 @@ export async function handleChat(req: Request, res: Response) {
       return res.end();
     }
 
-    return res.status(requestTimedOut ? 504 : 500).json({
+    const upstreamStatus = error instanceof ApiError ? error.status : undefined;
+    const status = requestTimedOut ? 504 : upstreamStatus === 429 ? 429
+      : upstreamStatus === 503 ? 503 : upstreamStatus ? 502 : 500;
+    return res.status(status).json({
       error: requestTimedOut ? publicError : "Internal server error",
       ...(process.env.NODE_ENV === "production"
         ? {}
