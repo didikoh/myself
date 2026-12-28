@@ -172,8 +172,12 @@ function buildGeminiHistory(messages: Message[]) {
     parts: Array<{ text: string }>;
   }> = [];
 
-  for (const message of recentMessages) {
+  for (const [index, message] of recentMessages.entries()) {
     const role = message.role === "user" ? "user" : "model";
+
+    // A failed question still counts towards the limit and can identify the
+    // topic for retrieval. It has no model answer to include in the history.
+    if (role === "user" && recentMessages[index + 1]?.role === "user") continue;
 
     // The frontend begins with a local assistant greeting. Gemini history must
     // begin with a user turn, so that non-model-generated greeting is omitted.
@@ -216,13 +220,18 @@ function fallbackReply(finishReason: string, question: string): string {
 }
 
 function writeStreamEvent(res: Response, event: ChatStreamEvent) {
+  if (!res.headersSent) {
+    res.status(200);
+    res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+  }
   if (!res.writableEnded) {
     res.write(`${JSON.stringify(event)}\n`);
   }
 }
 
-// Both SDK endpoints feed the same client stream. Never retry after opening
-// an upstream stream, since the visitor may already have received text.
+// Both SDK endpoints feed the same client stream.
 async function* interactionChunks(events: AsyncIterable<Interactions.InteractionSSEEvent>) {
   for await (const event of events) {
     if (event.event_type === "error") throw new Error("Gemini interaction failed");
@@ -249,12 +258,13 @@ async function* interactionChunks(events: AsyncIterable<Interactions.Interaction
   throw new Error("Gemini interaction stream ended without completion");
 }
 
-async function openGeminiStream(
+async function* openGeminiStream(
   apiKey: string,
   model: string,
   contents: ReturnType<typeof buildGeminiHistory>,
   systemInstruction: string,
   signal: AbortSignal,
+  timeoutMs: number,
 ) {
   const isHelium = model === DEFAULT_GEMINI_MODEL;
   const client = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: isHelium ? "v1beta" : undefined } });
@@ -265,13 +275,20 @@ async function openGeminiStream(
     HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
     HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
   ];
+  // The provider can open an SSE connection without ever sending text.
+  // Reserve part of the same deadline for one stateless retry in that case.
+  const firstAttempt = new AbortController();
+  const firstTextTimer = isHelium && timeoutMs >= 1_000
+    ? setTimeout(() => firstAttempt.abort(), Math.min(25_000, timeoutMs * 0.4))
+    : undefined;
+  let started = false;
   try {
-    return await client.models.generateContentStream({
+    const stream = await client.models.generateContentStream({
       model,
       contents,
       config: {
         systemInstruction,
-        abortSignal: signal,
+        abortSignal: AbortSignal.any([signal, firstAttempt.signal]),
         maxOutputTokens,
         thinkingConfig: isHelium ? { thinkingLevel: ThinkingLevel.MINIMAL } : undefined,
         safetySettings: categories.map(category => ({
@@ -280,32 +297,46 @@ async function openGeminiStream(
         })),
       },
     });
+    for await (const chunk of stream) {
+      firstAttempt.signal.throwIfAborted();
+      if (chunk.text || chunk.candidates?.[0]?.finishReason || chunk.promptFeedback?.blockReason) {
+        started = true;
+        clearTimeout(firstTextTimer);
+      }
+      yield chunk;
+    }
+    firstAttempt.signal.throwIfAborted();
+    return;
   } catch (error) {
-    if (!(error instanceof ApiError) || ![502, 503].includes(error.status)) throw error;
-    await delay(500, undefined, { signal });
-    // The browser already owns the transcript. Do not persist it at Google.
-    const events = await client.interactions.create({
-      api_version: "v1",
-      model,
-      store: false,
-      stream: true,
-      automatic_continuation: false,
-      system_instruction: systemInstruction,
-      input: contents.map(({ role, parts }) => ({
-        type: role === "user" ? "user_input" as const : "model_output" as const,
-        content: parts.map(({ text }) => ({ type: "text" as const, text })),
-      })),
-      generation_config: {
-        max_output_tokens: maxOutputTokens,
-        thinking_level: isHelium ? "minimal" : undefined,
-      },
-      safety_settings: categories.map(category => ({
-        type: category.replace("HARM_CATEGORY_", "").toLowerCase(),
-        threshold: "block_only_high",
-      })),
-    }, { signal, retries: { strategy: "none" } });
-    return interactionChunks(events);
+    const temporary = error instanceof ApiError && [502, 503, 504].includes(error.status);
+    if (signal.aborted || started || (!temporary && !firstAttempt.signal.aborted)) throw error;
+    if (temporary) await delay(500, undefined, { signal });
+  } finally {
+    clearTimeout(firstTextTimer);
   }
+
+  // The browser already owns the transcript. Do not persist it at Google.
+  const events = await client.interactions.create({
+    api_version: "v1",
+    model,
+    store: false,
+    stream: true,
+    automatic_continuation: false,
+    system_instruction: systemInstruction,
+    input: contents.map(({ role, parts }) => ({
+      type: role === "user" ? "user_input" as const : "model_output" as const,
+      content: parts.map(({ text }) => ({ type: "text" as const, text })),
+    })),
+    generation_config: {
+      max_output_tokens: maxOutputTokens,
+      thinking_level: isHelium ? "minimal" : undefined,
+    },
+    safety_settings: categories.map(category => ({
+      type: category.replace("HARM_CATEGORY_", "").toLowerCase(),
+      threshold: "block_only_high",
+    })),
+  }, { signal, retries: { strategy: "none" } });
+  yield* interactionChunks(events);
 }
 
 export async function handleChat(req: Request, res: Response) {
@@ -349,15 +380,10 @@ export async function handleChat(req: Request, res: Response) {
 
     const contents = buildGeminiHistory(messages);
     contents.push({ role: "user", parts: [{ text: lastUserMessage.content }] });
-    const stream = await openGeminiStream(
+    const stream = openGeminiStream(
       apiKey, modelName, contents, `${systemPrompt}\n\n${retrieved.context}`, abortController.signal,
+      requestTimeoutMs,
     );
-
-    res.status(200);
-    res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache, no-transform");
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    res.flushHeaders();
 
     let reply = "";
     let modelVersion: string | undefined;
@@ -467,9 +493,10 @@ export async function handleChat(req: Request, res: Response) {
       return res.end();
     }
 
-    if (requestTimedOut) return res.status(504).json({ error: publicError });
-    if (error instanceof Error && "status" in error && (error.status === 429 || error.status === 503)) {
-      return res.status(error.status).json({ error: "Chat is busy. Please try again later." });
+    const status = error instanceof Error && "status" in error ? error.status : undefined;
+    if (requestTimedOut || status === 504) return res.status(504).json({ error: "The response timed out. Please try again." });
+    if (status === 429 || status === 503 || status === 502) {
+      return res.status(status).json({ error: "Chat is busy. Please try again later." });
     }
     return res.status(error instanceof ApiError ? 502 : 500).json({
       error: "Internal server error",

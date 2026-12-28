@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import AssistantText from './AssistantText';
-import { hasReachedTurnLimit, type Message } from './chatMessages';
+import { hasReachedTurnLimit, toChatRequest, type Message } from './chatMessages';
 
 describe('AssistantText', () => {
   const render = (text: string) => renderToStaticMarkup(<AssistantText text={text} />);
@@ -33,5 +33,20 @@ it('allows question 25, counts failures and blocks question 26', () => {
   expect(hasReachedTurnLimit(messages)).toBe(true);
   messages.push({ role: 'assistant', content: 'Error', translationKey: 'chatbot.error' });
   expect(hasReachedTurnLimit(messages)).toBe(true);
+  expect(toChatRequest(messages).filter(message => message.role === 'user')).toHaveLength(25);
   expect(hasReachedTurnLimit([])).toBe(false);
+});
+
+it('keeps questions and completed replies without sending local UI messages or interrupted text', () => {
+  const messages: Message[] = [
+    { role: 'assistant', content: 'Welcome', translationKey: 'chatbot.welcome' },
+    { role: 'user', content: 'MeowBook?' },
+    { role: 'assistant', content: 'A cat yearbook.' },
+    { role: 'user', content: '链接呢？' },
+    { role: 'assistant', content: '超时', translationKey: 'chatbot.timeout' },
+    { role: 'user', content: 'Which database?' },
+    { role: 'assistant', content: 'It…', translationPrefix: 'It', translationKey: 'chatbot.interrupted' },
+    { role: 'user', content: '再试一次' },
+  ];
+  expect(toChatRequest(messages)).toEqual([messages[1], messages[2], messages[3], messages[5], messages[7]]);
 });

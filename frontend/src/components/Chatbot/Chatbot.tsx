@@ -4,7 +4,7 @@ import styles from './Chatbot.module.css';
 import { consumeChatStream } from './chatStream';
 import type { ChatApiResponse } from './chatStream';
 import AssistantText from './AssistantText';
-import { hasReachedTurnLimit, maxChatTurns, maxMessageCharacters, type Message } from './chatMessages';
+import { hasReachedTurnLimit, maxChatTurns, maxMessageCharacters, toChatRequest, type Message } from './chatMessages';
 
 const conversationStorageKey = 'portfolio-chat-conversation-id';
 
@@ -108,6 +108,7 @@ const Chatbot: React.FC = () => {
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
+  const [slowReply, setSlowReply] = useState(false);
   const limitReached = hasReachedTurnLimit(messages);
   const conversationIdRef = useRef<string | null>(null);
   const activeRequestRef = useRef<AbortController | null>(null);
@@ -123,8 +124,14 @@ const Chatbot: React.FC = () => {
   };
 
   useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
+    if (isOpen) scrollToBottom();
+  }, [messages, isOpen, slowReply]);
+
+  useEffect(() => {
+    if (!isLoading || isStreaming) return;
+    const timer = window.setTimeout(() => setSlowReply(true), 6_000);
+    return () => window.clearTimeout(timer);
+  }, [isLoading, isStreaming]);
 
   useEffect(() => () => {
     activeRequestRef.current?.abort();
@@ -145,6 +152,7 @@ const Chatbot: React.FC = () => {
     activeRequestRef.current = requestController;
     setMessages(newMessages);
     setInputValue('');
+    setSlowReply(false);
     setIsLoading(true);
     setIsStreaming(false);
 
@@ -162,17 +170,12 @@ const Chatbot: React.FC = () => {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          messages: newMessages.map(({ role, content, translationPrefix }) => ({
-            role,
-            content: translationPrefix?.trim() || content,
-          })),
-        }),
+        body: JSON.stringify({ messages: toChatRequest(newMessages) }),
         signal: requestController.signal,
       });
 
       if (!response.ok) {
-        if (response.status === 429 || response.status === 503) failureKey = 'chatbot.busy';
+        if ([429, 502, 503].includes(response.status)) failureKey = 'chatbot.busy';
         if (response.status === 504) failureKey = 'chatbot.timeout';
         let errorMessage = t('chatbot.requestError');
 
@@ -364,11 +367,15 @@ const Chatbot: React.FC = () => {
             {isLoading && !isStreaming && (
               <div className={`${styles.message} ${styles.assistantMessage}`}>
                 <div className={styles.messageContent}>
-                  <div className={styles.typingIndicator} role="status" aria-label={t('chatbot.loading')}>
-                    <span></span>
-                    <span></span>
-                    <span></span>
-                  </div>
+                  {slowReply ? (
+                    <div role="status">{t('chatbot.slowReply')}</div>
+                  ) : (
+                    <div className={styles.typingIndicator} role="status" aria-label={t('chatbot.loading')}>
+                      <span></span>
+                      <span></span>
+                      <span></span>
+                    </div>
+                  )}
                 </div>
               </div>
             )}

@@ -232,8 +232,8 @@ Key Features:
 #### Request Processing Flow
 
 1. `handleChat` checks for `GEMINI_API_KEY` and validates up to 50 messages with at most 25 visitor questions. The final turn must be from the user.
-2. `buildGeminiHistory` keeps up to 12 prior messages and skips the browser's initial greeting. `retrieveRelevantContext` selects up to five portfolio records for the current request.
-3. The SDK sends `systemPrompt` as the system instruction, followed by the conversation history and a user turn containing the retrieved facts and visitor question.
+2. `buildGeminiHistory` keeps up to 12 prior messages and skips unanswered questions. All questions count toward the turn limit and remain available to `retrieveRelevantContext` for follow-ups.
+3. The SDK sends `systemPrompt` and up to five retrieved portfolio records as the system instruction, followed by the conversation history and the visitor question.
 4. Helium uses minimal thinking and a generation budget of 32,768 tokens. The controller limits visible replies to 4,000 characters so they fit the next request's message limit. It aborts generation on overflow, timeout or client disconnect.
 5. The controller streams visible text as `delta` events and sends token usage, finish reason and retrieval metadata in the final `done` event. The latest usage values may arrive separately from the final text.
 
@@ -242,7 +242,7 @@ Key Features:
 - Invalid request format: 400 error
 - Missing messages array: 400 error
 - Last message not from user: 400 error
-- Before streaming, upstream errors return HTTP 502, 503 or 429, and timeouts return HTTP 504. A 502 or 503 from Gemini allows one retry within the original deadline.
+- Before streaming, upstream errors return HTTP 502, 503 or 429, and timeouts return HTTP 504. An initial 502, 503, 504 or a Helium stall before the first text allows one retry within the original deadline.
 - After streaming starts, failures produce a final `error` event.
 
 ### 3. Chat Routes (src/routes/chat.ts)

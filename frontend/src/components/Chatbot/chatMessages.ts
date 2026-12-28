@@ -12,3 +12,11 @@ export const maxChatTurns = 25;
 export function hasReachedTurnLimit(messages: Message[]) {
   return messages.filter(message => message.role === 'user').length >= maxChatTurns;
 }
+
+// Only completed model replies belong in the transcript. Keep every question
+// for the server's turn limit and follow-up retrieval, including failed ones.
+export function toChatRequest(messages: Message[]) {
+  return messages
+    .filter(message => message.role === 'user' || !message.translationKey)
+    .map(({ role, content }) => ({ role, content }));
+}

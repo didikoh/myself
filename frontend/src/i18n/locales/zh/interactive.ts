@@ -84,6 +84,7 @@ const interactive = {
     close: '关闭聊天',
     send: '发送消息',
     loading: '正在准备回复',
+    slowReply: '还在等待回复。你可以先收起聊天窗，稍后在本页查看。',
     inputLabel: '发送给作品集助手的消息',
     placeholder: '了解他的作品，或聊聊合作机会…',
     requestError: '获取回复失败',

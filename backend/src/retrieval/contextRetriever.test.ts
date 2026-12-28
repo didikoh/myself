@@ -46,6 +46,37 @@ test("follow-ups keep the named project across a language switch", () => {
   assert.match(result.context, /github\.com\/didikoh\/ai-board-game-studio/);
 });
 
+test("short bilingual follow-ups stay on the last named project, even after a failed reply", () => {
+  const messages = [
+    { role: "user", content: "What is MeowBook? Answer in one sentence, please." },
+    { role: "assistant", content: "MeowBook is a community yearbook for cats." },
+  ];
+  for (const content of [
+    "它用了哪些技术？只列出技术名称。",
+    "链接呢？用中文回答。",
+    "What tech stack did he use?",
+    "Which database?",
+    "请给我项目链接。",
+    "Can I get a link?",
+  ]) {
+    messages.push({ role: "user", content });
+    const result = retrieveRelevantContext(messages);
+    assert.deepEqual(result.chunks.map(chunk => chunk.id), ["project-meow-book"], content);
+    messages.push({ role: "assistant", content: "The reply took too long. Please try again." });
+  }
+  for (const content of ["Anyara Hills 有链接吗？", "What is its URL?"]) {
+    messages.push({ role: "user", content });
+    assert.equal(retrieveRelevantContext(messages).chunks[0]?.id, "project-anyara");
+  }
+  messages.push({ role: "user", content: "他的 LinkedIn 链接呢？" });
+  assert.equal(retrieveRelevantContext(messages).chunks[0]?.id, "profile-contact");
+});
+
+test("Chinese follow-ups about the current job carry over employer evidence", () => {
+  const messages = ["许伟振目前在哪里工作？", "他在那里负责什么？"].map(content => ({ role: "user", content }));
+  assert.equal(retrieveRelevantContext(messages).chunks[0]?.id, "experience-ck-group");
+});
+
 test("section and project names stay distinct from opportunity requests", () => {
   for (const question of ["有哪些 Lab 项目？", "Show me the Lab projects"]) {
     const result = retrieve(question);

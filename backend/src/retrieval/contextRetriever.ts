@@ -407,18 +407,30 @@ function rankChunks(normalizedQuery: string) {
     .sort((left, right) => right.score - left.score);
 }
 
-function followsUp(current: string): boolean {
-  return /\b(there|that project|this project|its|it|those|tell me more|go on|continue|what about that)\b/i.test(current)
-    || /它|这个|那个|该项目|刚才|继续|详细点|再说说|用的什么技术|用了哪些技术|有链接吗/.test(current);
+const topicNames = searchIndex
+  .filter(({ chunk }) => ["projects", "lab", "experience"].includes(chunk.category))
+  .map(({ title }) => title.replace(/^.* at /, ""));
+
+function followsUp(current: string, query: string): boolean {
+  // Explicit topics win even in questions like "MeowBook 有链接吗？".
+  if (contactIntentPattern.test(query) || /\b(linkedin|social)\b/.test(query)) return false;
+  if (topicNames.some(name => query.includes(name))) return false;
+
+  return /\b(there|that project|this project|its|it|those|tell me more|go on|continue|what about that|links?|url|tech stack|which database|what database|(?:which|what) technologies did he use)\b/i.test(current)
+    || /它|这个|那个|该项目|刚才|继续|详细点|再说说|用的什么技术|用了哪些技术|技术栈|链接|网址|怎么体验|数据库|在那里|在那儿|这家公司|负责什么/.test(current);
 }
 
 function searchQuery(messages: ChatMessageLike[], query: string): string {
   // Only explicit follow-ups inherit a topic. Assistant text (including the
   // local welcome and error messages) must never supply relevance evidence.
-  if (!followsUp(messages[messages.length - 1]?.content ?? "")) return query;
-  for (const message of messages.slice(-7, -1).reverse()) {
-    if (message.role !== "user" || followsUp(message.content)) continue;
-    return `${normalizeQuery(message.content)} ${query}`;
+  if (!followsUp(messages[messages.length - 1]?.content ?? "", query)) return query;
+  for (const message of messages.slice(-13, -1).reverse()) {
+    if (message.role !== "user") continue;
+    const topic = normalizeQuery(message.content);
+    if (followsUp(message.content, topic)) continue;
+    // Rank the subject itself. Generic words like "database" or "project link"
+    // would otherwise bring in unrelated tech skills or other projects.
+    return topic || query;
   }
   return query;
 }

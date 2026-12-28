@@ -234,6 +234,67 @@ test("one temporary 503 before streaming can recover without duplicate text", as
   });
 });
 
+test("a stalled connection before any text retries once, even after upstream headers", async () => {
+  for (const opened of [false, true]) {
+    let calls = 0;
+    let cancelled = false;
+    const upstreamFetch: typeof fetch = async (input, init) => {
+      if (++calls === 1) {
+        const signal = init!.signal!;
+        signal.addEventListener("abort", () => { cancelled = true; }, { once: true });
+        if (!opened) {
+          return new Promise<Response>((_, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          });
+        }
+        return new Response(new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(sseData({ candidates: [] })));
+            signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+          },
+        }), { headers: { "Content-Type": "text/event-stream" } });
+      }
+      assert.ok(input instanceof Request);
+      assert.equal(new URL(input.url).pathname, "/v1/interactions");
+      assert.equal(cancelled, true);
+      return streamResponse(
+        "event: step.delta\n" + sseData({ event_type: "step.delta", delta: { type: "text", text: "恢复" } }) +
+        "event: interaction.completed\n" + sseData({ event_type: "interaction.completed",
+          interaction: { id: "test", model: "gemini-helium", status: "completed" } }),
+      );
+    };
+    await withChatServer(upstreamFetch, 1_500, async (port) => {
+      const response = await postChat(port);
+      assert.equal(response.status, 200);
+      assert.equal(calls, 2);
+      const events = response.body.trim().split("\n").map(line => JSON.parse(line));
+      assert.deepEqual(events.map(event => event.type), ["delta", "done"]);
+      assert.equal(events[0].text, "恢复");
+      assert.equal(events[1].modelVersion, "gemini-helium");
+    });
+  }
+});
+
+test("unanswered questions can supply a topic without being merged into a model turn", async () => {
+  let body = "";
+  await withChatServer(async (_input, init) => {
+    body = String(init?.body);
+    return streamResponse(geminiSseEvent("OK", "STOP"));
+  }, 1_000, async port => {
+    const response = await postChat(port, [
+      { role: "user", content: "介绍一下 MeowBook" },
+      { role: "user", content: "它用的什么技术？" },
+      { role: "assistant", content: "React, TypeScript, PHP, MySQL" },
+      { role: "user", content: "链接呢？" },
+    ]);
+    assert.equal(response.status, 200);
+    const request = JSON.parse(body);
+    assert.match(request.systemInstruction.parts[0].text, /kooteefamily\.com\/meow-book/);
+    assert.deepEqual(request.contents.map((c: { parts: { text: string }[] }) => c.parts[0].text),
+      ["它用的什么技术？", "React, TypeScript, PHP, MySQL", "链接呢？"]);
+  });
+});
+
 test("handleChat sends recent turns and retrieved facts to Helium by default", async () => {
   let url = "";
   let body = "";

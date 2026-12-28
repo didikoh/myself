@@ -102,10 +102,12 @@ and a 32,768-token generation budget. Other model overrides retain the
 1,000-token limit and use their own thinking defaults.
 
 Gemini requests time out after 60 seconds by default. Set
-`GEMINI_REQUEST_TIMEOUT_MS` to override it, up to 120 seconds. A 502 or 503
-before streaming allows one retry through the v1 Interactions API with the
-same model, safety thresholds and deadline. The retry sets `store: false`
-and uses the conversation supplied by the browser.
+`GEMINI_REQUEST_TIMEOUT_MS` to override it, up to 120 seconds. If Helium
+has not started replying after 24 seconds at the default setting, the server
+aborts that attempt. This also covers a connection that opens without sending text.
+That stall or an initial 502, 503 or 504 allows one retry through v1 Interactions
+with the same model, safety thresholds and overall deadline. The retry sets
+`store: false`. Rate limits and partially delivered answers are never retried.
 
 Edit CORS settings in `src/index.ts` to restrict origins if needed.
 
