@@ -1,8 +1,10 @@
 # Portfolio Chatbot Backend
 
-Express + TypeScript backend using Gemini 2.5 Flash for portfolio website chatbot.
+The portfolio chatbot uses Express, TypeScript and [Gemini Helium](https://aistudio.google.com/docs/models/gemini-helium.md) through `@google/genai`.
 
 ## Setup
+
+Use Node.js 22 or newer locally and on the server.
 
 1. Install dependencies:
 ```bash
@@ -17,6 +19,7 @@ cp .env.example .env
 3. Add your Gemini API key and port to `.env`:
 ```
 GEMINI_API_KEY=your_actual_api_key
+GEMINI_MODEL=gemini-helium
 GEMINI_REQUEST_TIMEOUT_MS=30000
 PORT=3000
 ```
@@ -65,6 +68,8 @@ npm start
 
 The response is a newline-delimited stream. Append each `delta.text` value to
 the current assistant message. The final `done` event contains request metadata.
+When Gemini reports a model version, `done.modelVersion` carries that exact
+value. If the provider omits it, the field is absent.
 
 ```ndjson
 {"type":"delta","text":"I have skills in "}
@@ -88,19 +93,21 @@ longer included in every prompt. Retrieval limits can be adjusted through
 `RetrievalOptions`.
 
 Edit `systemPrompt` in `src/controllers/chatController.ts` to change assistant
-behaviour. You can also set `GEMINI_MODEL` to override the default
-`gemini-2.5-flash` model without changing source code. Gemini requests time out
-after 30 seconds by default; set `GEMINI_REQUEST_TIMEOUT_MS` to override it, up
-to 120 seconds.
+behaviour. An unset or blank `GEMINI_MODEL` selects `gemini-helium`. A nonempty
+value overrides this default. Helium uses minimal thinking for low chat latency
+and a 32,768-token generation budget. Other model overrides retain the
+1,000-token limit and use their own thinking defaults.
+
+Gemini requests time out after 30 seconds by default. Set
+`GEMINI_REQUEST_TIMEOUT_MS` to override it, up to 120 seconds.
 
 Edit CORS settings in `src/index.ts` to restrict origins if needed.
 
 ## Deployment to Vercel
 
-完成开发后，直接在 Vercel 网页上：
-1. 导入此 GitHub 仓库
-2. 设置环境变量 `GEMINI_API_KEY`
-3. Vercel 会自动检测并部署
+1. 在 Vercel 中选择 `backend` 作为项目根目录，使用 Node.js 22 或更高版本。
+2. 配置后端环境变量 `GEMINI_API_KEY`。如果已有 `GEMINI_MODEL`，将它改为 `gemini-helium` 或删除该覆盖项。
+3. 重新部署后端，发送一条聊天请求，检查最终 `done.modelVersion` 中 Google 返回的模型版本。完成日志中的 `model` 是请求指定的名称。
 
 ## Project Structure
 
@@ -123,7 +130,8 @@ backend/
 
 ## Notes
 
-- Uses Gemini 2.5 Flash by default
 - CORS is configured to allow all origins (restrict this in production)
 - API key is read from `GEMINI_API_KEY`
-- Chat history is capped at 12 prior messages and each message at 4,000 characters
+- Chat history is capped at 12 prior messages and each message at 4,000 characters.
+  If a reply exceeds that length, the server stops generation with
+  `finishReason: "MAX_CHARACTERS"` so the browser can send it back on the next turn.

@@ -1,8 +1,9 @@
 import {
-  GoogleGenerativeAI,
+  GoogleGenAI,
   HarmBlockThreshold,
   HarmCategory,
-} from "@google/generative-ai";
+  ThinkingLevel,
+} from "@google/genai";
 import type { Request, Response } from "express";
 import { portfolioDataUpdatedAt } from "../data/portfolioKnowledge.js";
 import { retrieveRelevantContext } from "../retrieval/contextRetriever.js";
@@ -29,6 +30,7 @@ type ChatStreamEvent =
   | { type: "delta"; text: string }
   | {
       type: "done";
+      modelVersion?: string;
       tokenInfo: TokenInfo;
       contextInfo: {
         dataUpdatedAt: string;
@@ -40,6 +42,7 @@ type ChatStreamEvent =
 const MAX_REQUEST_MESSAGES = 50;
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_MESSAGE_CHARACTERS = 4_000;
+const DEFAULT_GEMINI_MODEL = "gemini-helium";
 const DEFAULT_GEMINI_REQUEST_TIMEOUT_MS = 30_000;
 const MAX_GEMINI_REQUEST_TIMEOUT_MS = 120_000;
 
@@ -232,39 +235,9 @@ export async function handleChat(req: Request, res: Response) {
     const { messages } = validation;
     const lastUserMessage = messages[messages.length - 1];
     const retrieved = retrieveRelevantContext(messages);
-    const modelName = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
-
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({
-      model: modelName,
-      systemInstruction: systemPrompt,
-      safetySettings: [
-        {
-          category: HarmCategory.HARM_CATEGORY_HARASSMENT,
-          threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
-        },
-        {
-          category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-          threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
-        },
-        {
-          category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-          threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
-        },
-        {
-          category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-          threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
-        },
-      ],
-    });
-
-    const chat = model.startChat({
-      history: buildGeminiHistory(messages),
-      generationConfig: {
-        maxOutputTokens: 1_000,
-        temperature: 0.6,
-      },
-    });
+    const modelName = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+    const isHelium = modelName === DEFAULT_GEMINI_MODEL;
+    const genAI = new GoogleGenAI({ apiKey });
 
     const requestTimeoutMs = resolveGeminiRequestTimeoutMs(
       process.env.GEMINI_REQUEST_TIMEOUT_MS,
@@ -274,13 +247,36 @@ export async function handleChat(req: Request, res: Response) {
       abortController.abort();
     }, requestTimeoutMs);
 
-    const result = await chat.sendMessageStream(
-      [
-        { text: retrieved.context },
-        { text: `VISITOR MESSAGE\n${lastUserMessage.content}` },
+    const stream = await genAI.models.generateContentStream({
+      model: modelName,
+      contents: [
+        ...buildGeminiHistory(messages),
+        {
+          role: "user",
+          parts: [
+            { text: retrieved.context },
+            { text: `VISITOR MESSAGE\n${lastUserMessage.content}` },
+          ],
+        },
       ],
-      { signal: abortController.signal },
-    );
+      config: {
+        systemInstruction: systemPrompt,
+        abortSignal: abortController.signal,
+        maxOutputTokens: isHelium ? 32_768 : 1_000,
+        thinkingConfig: isHelium
+          ? { thinkingLevel: ThinkingLevel.MINIMAL }
+          : undefined,
+        safetySettings: [
+          HarmCategory.HARM_CATEGORY_HARASSMENT,
+          HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+          HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+          HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+        ].map((category) => ({
+          category,
+          threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
+        })),
+      },
+    });
 
     res.status(200);
     res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
@@ -289,28 +285,53 @@ export async function handleChat(req: Request, res: Response) {
     res.flushHeaders();
 
     let reply = "";
+    let modelVersion: string | undefined;
+    const tokenInfo: TokenInfo = {
+      promptTokenCount: 0,
+      candidatesTokenCount: 0,
+      totalTokenCount: 0,
+      finishReason: "UNKNOWN",
+    };
 
-    for await (const chunk of result.stream) {
+    for await (const chunk of stream) {
       if (clientDisconnected) {
         return;
       }
 
-      let chunkText = "";
-
-      try {
-        chunkText = chunk.text();
-      } catch (error) {
-        console.error("Could not extract Gemini stream chunk text:", error);
-        const parts = chunk.candidates?.[0]?.content?.parts;
-        if (parts) {
-          chunkText = parts.map((part) => part.text ?? "").join("");
-        }
+      // Only report a version supplied by Gemini, even if the request used an alias.
+      modelVersion = chunk.modelVersion || modelVersion;
+      // The SDK can deliver usage and the stop reason in separate chunks.
+      const usage = chunk.usageMetadata;
+      if (usage) {
+        tokenInfo.promptTokenCount = usage.promptTokenCount ?? tokenInfo.promptTokenCount;
+        tokenInfo.candidatesTokenCount = usage.candidatesTokenCount ?? tokenInfo.candidatesTokenCount;
+        tokenInfo.totalTokenCount = usage.totalTokenCount ?? tokenInfo.totalTokenCount;
       }
+      tokenInfo.finishReason = chunk.candidates?.[0]?.finishReason
+        ?? chunk.promptFeedback?.blockReason
+        ?? tokenInfo.finishReason;
 
+      let chunkText = chunk.text;
+      if (!chunkText) continue;
+
+      // The browser sends this reply back as a message on the next turn.
+      const remaining = MAX_MESSAGE_CHARACTERS - reply.length;
+      const truncated = chunkText.length > remaining;
+      if (truncated) {
+        // Avoid splitting a UTF-16 surrogate pair at the truncation point.
+        chunkText = remaining > 0
+          ? chunkText.slice(0, remaining - 1).replace(/[\uD800-\uDBFF]$/, "") + "…"
+          : "";
+      }
       if (chunkText) {
         reply += chunkText;
         writeStreamEvent(res, { type: "delta", text: chunkText });
       }
+      if (truncated) {
+        tokenInfo.finishReason = "MAX_CHARACTERS";
+        abortController.abort();
+        break;
+      }
     }
 
     if (clientDisconnected) {
@@ -321,54 +342,13 @@ export async function handleChat(req: Request, res: Response) {
       throw new Error("Gemini request timed out");
     }
 
-    const response = await result.response;
-
-    if (clientDisconnected) {
-      return;
-    }
-
-    if (requestTimedOut) {
-      throw new Error("Gemini request timed out");
-    }
-
-    if (requestTimeout !== undefined) {
-      clearTimeout(requestTimeout);
-      requestTimeout = undefined;
-    }
-
-    const finishReason = response.candidates?.[0]?.finishReason || "UNKNOWN";
-
     if (!reply.trim()) {
-      try {
-        reply = response.text();
-      } catch (error) {
-        console.error("Could not extract Gemini response text:", error);
-        const parts = response.candidates?.[0]?.content?.parts;
-        if (parts) {
-          reply = parts.map((part) => part.text ?? "").join("");
-        }
-      }
-
-      if (reply.trim()) {
-        writeStreamEvent(res, { type: "delta", text: reply });
-      }
+      writeStreamEvent(res, { type: "delta", text: fallbackReply(tokenInfo.finishReason) });
     }
-
-    if (!reply.trim()) {
-      reply = fallbackReply(finishReason);
-      writeStreamEvent(res, { type: "delta", text: reply });
-    }
-
-    const usageMetadata = response.usageMetadata;
-    const tokenInfo = {
-      promptTokenCount: usageMetadata?.promptTokenCount || 0,
-      candidatesTokenCount: usageMetadata?.candidatesTokenCount || 0,
-      totalTokenCount: usageMetadata?.totalTokenCount || 0,
-      finishReason,
-    };
 
     console.log("Chat request completed", {
       model: modelName,
+      modelVersion,
       retrievedSections: retrieved.chunks.map((chunk) => chunk.id),
       retrievedCharacters: retrieved.totalCharacters,
       ...tokenInfo,
@@ -376,6 +356,7 @@ export async function handleChat(req: Request, res: Response) {
 
     writeStreamEvent(res, {
       type: "done",
+      modelVersion,
       tokenInfo,
       contextInfo: {
         dataUpdatedAt: portfolioDataUpdatedAt,

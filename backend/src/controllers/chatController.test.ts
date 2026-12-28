@@ -37,12 +37,14 @@ async function withChatServer<T>(
 ): Promise<T> {
   const originalFetch = globalThis.fetch;
   const originalApiKey = process.env.GEMINI_API_KEY;
+  const originalModel = process.env.GEMINI_MODEL;
   const originalTimeout = process.env.GEMINI_REQUEST_TIMEOUT_MS;
   const originalNodeEnv = process.env.NODE_ENV;
   const app = express();
 
   globalThis.fetch = upstreamFetch;
   process.env.GEMINI_API_KEY = "test-api-key";
+  delete process.env.GEMINI_MODEL;
   process.env.GEMINI_REQUEST_TIMEOUT_MS = String(timeoutMs);
   process.env.NODE_ENV = "production";
   app.use(express.json());
@@ -59,15 +61,17 @@ async function withChatServer<T>(
     await closeServer(server);
     globalThis.fetch = originalFetch;
     restoreEnvironmentValue("GEMINI_API_KEY", originalApiKey);
+    restoreEnvironmentValue("GEMINI_MODEL", originalModel);
     restoreEnvironmentValue("GEMINI_REQUEST_TIMEOUT_MS", originalTimeout);
     restoreEnvironmentValue("NODE_ENV", originalNodeEnv);
   }
 }
 
-function postChat(port: number): Promise<TestHttpResponse> {
-  const body = JSON.stringify({
-    messages: [{ role: "user", content: "Hello" }],
-  });
+function postChat(
+  port: number,
+  messages = [{ role: "user", content: "Hello" }],
+): Promise<TestHttpResponse> {
+  const body = JSON.stringify({ messages });
 
   return new Promise((resolve, reject) => {
     const request = http.request({
@@ -140,25 +144,25 @@ async function expectPromptResolution(promise: Promise<void>) {
   }
 }
 
+function sseData(data: unknown) {
+  return `data: ${JSON.stringify(data)}\n\n`;
+}
+
+function streamResponse(events: string) {
+  return new Response(events, { headers: { "Content-Type": "text/event-stream" } });
+}
+
 function geminiSseEvent(
   text: string,
-  options: {
-    finishReason?: string;
-    usageMetadata?: {
-      promptTokenCount: number;
-      candidatesTokenCount: number;
-      totalTokenCount: number;
-    };
-  } = {},
+  finishReason?: string,
 ) {
-  return `data: ${JSON.stringify({
+  return sseData({
     candidates: [{
       index: 0,
       content: { role: "model", parts: [{ text }] },
-      ...(options.finishReason ? { finishReason: options.finishReason } : {}),
+      finishReason,
     }],
-    ...(options.usageMetadata ? { usageMetadata: options.usageMetadata } : {}),
-  })}\n\n`;
+  });
 }
 
 test("resolveGeminiRequestTimeoutMs uses a bounded positive timeout", () => {
@@ -171,17 +175,79 @@ test("resolveGeminiRequestTimeoutMs uses a bounded positive timeout", () => {
   assert.equal(resolveGeminiRequestTimeoutMs("999999"), 120_000);
 });
 
-test("handleChat streams deltas followed by completion metadata", async () => {
+test("handleChat sends recent turns and retrieved facts to Helium by default", async () => {
+  let url = "";
+  let body = "";
+  const upstreamFetch: typeof fetch = async (input, init) => {
+    url = String(input);
+    body = String(init?.body);
+    return streamResponse(geminiSseEvent("Yes", "STOP"));
+  };
+
+  await withChatServer(upstreamFetch, 1_000, async (port) => {
+    const response = await postChat(port, [
+      { role: "assistant", content: "Local welcome" },
+      { role: "user", content: "Hi" },
+      { role: "assistant", content: "Hello" },
+      { role: "user", content: "Does he use TypeScript?" },
+    ]);
+    assert.equal(response.status, 200);
+    assert.match(new URL(url).pathname, /\/models\/gemini-helium:streamGenerateContent$/);
+    const request = JSON.parse(body);
+    assert.match(request.systemInstruction.parts[0].text, /portfolio and opportunity assistant/);
+    assert.deepEqual(request.contents.slice(0, -1), [
+      { role: "user", parts: [{ text: "Hi" }] },
+      { role: "model", parts: [{ text: "Hello" }] },
+    ]);
+    const current = request.contents.at(-1);
+    assert.equal(current.role, "user");
+    assert.match(current.parts[0].text, /^RETRIEVED PORTFOLIO DATA[\s\S]*TypeScript/);
+    assert.equal(current.parts[1].text, "VISITOR MESSAGE\nDoes he use TypeScript?");
+    assert.deepEqual(request.generationConfig, {
+      thinkingConfig: { thinkingLevel: "MINIMAL" },
+      maxOutputTokens: 32_768,
+    });
+    assert.equal(request.safetySettings.length, 4);
+    for (const setting of request.safetySettings) {
+      assert.equal(setting.threshold, "BLOCK_ONLY_HIGH");
+    }
+  });
+});
+
+test("GEMINI_MODEL overrides the default without inheriting Helium settings", async () => {
+  let url = "";
+  let body = "";
+  const upstreamFetch: typeof fetch = async (input, init) => {
+    url = String(input);
+    body = String(init?.body);
+    return streamResponse(geminiSseEvent("Hello", "STOP"));
+  };
+
+  await withChatServer(upstreamFetch, 1_000, async (port) => {
+    process.env.GEMINI_MODEL = "  custom-model  ";
+    const response = await postChat(port);
+    assert.equal(response.status, 200);
+    assert.match(new URL(url).pathname, /\/models\/custom-model:streamGenerateContent$/);
+    assert.deepEqual(JSON.parse(body).generationConfig, { maxOutputTokens: 1_000 });
+    assert.equal(JSON.parse(response.body.trim().split("\n").at(-1)!).modelVersion, undefined);
+  });
+});
+
+test("handleChat streams only visible text and combines split completion metadata", async () => {
   const firstEvent = geminiSseEvent("Hello ");
-  const secondEvent = geminiSseEvent("world", {
-    finishReason: "STOP",
+  const thought = sseData({
+    modelVersion: "gemini-helium-version-from-provider",
+    candidates: [{ content: { parts: [{ text: "Internal", thought: true }] } }],
+  });
+  const usage = sseData({
     usageMetadata: {
       promptTokenCount: 10,
       candidatesTokenCount: 2,
-      totalTokenCount: 12,
+      thoughtsTokenCount: 3,
+      totalTokenCount: 15,
     },
   });
-  const bytes = encoder.encode(firstEvent + secondEvent);
+  const bytes = encoder.encode(firstEvent + thought + geminiSseEvent("world", "STOP") + usage);
   const upstreamFetch: typeof fetch = async () => new Response(
     new ReadableStream<Uint8Array>({
       start(controller) {
@@ -203,12 +269,49 @@ test("handleChat streams deltas followed by completion metadata", async () => {
     assert.deepEqual(events.map((event) => event.type), ["delta", "delta", "done"]);
     assert.equal(events[0].text, "Hello ");
     assert.equal(events[1].text, "world");
+    assert.equal(events[2].modelVersion, "gemini-helium-version-from-provider");
     assert.deepEqual(events[2].tokenInfo, {
       promptTokenCount: 10,
       candidatesTokenCount: 2,
-      totalTokenCount: 12,
+      totalTokenCount: 15,
       finishReason: "STOP",
     });
+  });
+});
+
+test("handleChat returns the safety fallback when the prompt is blocked", async () => {
+  const blocked = sseData({ promptFeedback: { blockReason: "SAFETY" } });
+  await withChatServer(async () => streamResponse(blocked), 1_000, async (port) => {
+    const response = await postChat(port);
+    const [delta, done] = response.body.trim().split("\n").map((line) => JSON.parse(line));
+    assert.equal(delta.type, "delta");
+    assert.match(delta.text, /couldn't answer that as phrased/);
+    assert.equal(done.tokenInfo.finishReason, "SAFETY");
+  });
+});
+
+test("long Helium replies remain valid history for a follow-up", async () => {
+  const prefix = "a".repeat(3_998);
+  let calls = 0;
+  const upstreamFetch: typeof fetch = async () => {
+    calls += 1;
+    return streamResponse(calls === 1
+      ? geminiSseEvent(prefix) + geminiSseEvent("😀 and more")
+      : geminiSseEvent("OK", "STOP"));
+  };
+  await withChatServer(upstreamFetch, 1_000, async (port) => {
+    const response = await postChat(port);
+    const [start, end, done] = response.body.trim().split("\n").map((line) => JSON.parse(line));
+    const reply = start.text + end.text;
+    assert.equal(reply, prefix + "…");
+    assert.equal(done.tokenInfo.finishReason, "MAX_CHARACTERS");
+    const followUp = await postChat(port, [
+      { role: "user", content: "Hello" },
+      { role: "assistant", content: reply },
+      { role: "user", content: "Continue" },
+    ]);
+    assert.equal(followUp.status, 200);
+    assert.equal(calls, 2);
   });
 });
 

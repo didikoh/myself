@@ -16,6 +16,11 @@
 - `frontend/src/components/Chatbot/Chatbot.tsx` owns conversation state and sends requests to the Node chat backend. `chatStream.ts` consumes streaming responses; chat history is posted separately to the PHP API.
 - `frontend/src/components/Hero/Hero.tsx` is a legacy component and is not imported by `App.tsx`.
 
+## Chat backend
+
+- `backend/src/index.ts` (local) and `backend/api/index.ts` (Vercel) mount `chatRouter` from `backend/src/routes/chat.ts`. It routes `POST /api/chat` to `handleChat` in `backend/src/controllers/chatController.ts`.
+- `handleChat` combines `buildGeminiHistory` with `retrieveRelevantContext` from `backend/src/retrieval/contextRetriever.ts`, which selects records from `backend/src/data/portfolioKnowledge.ts`. `GEMINI_MODEL` overrides `DEFAULT_GEMINI_MODEL` (`gemini-helium`). The controller converts `@google/genai`'s `models.generateContentStream` output into NDJSON for `consumeChatStream` in `frontend/src/components/Chatbot/chatStream.ts`. `backend/src/controllers/chatController.test.ts` exercises the SDK with a mocked upstream fetch.
+
 ## Internationalization
 
 - `frontend/src/i18n/index.ts` exports `initializeI18n(language?)`, `changeLanguage`, and `resources`. `main.tsx` waits for initialization before mounting React. Language changes synchronize document language, title, description and Open Graph text/locale.

@@ -24,7 +24,7 @@
 This backend serves as an AI-powered chatbot API for a portfolio website. It provides an intelligent conversational interface that helps visitors learn about the portfolio owner's skills, projects, experience, and other professional information.
 
 ### Key Features
-- **AI-Powered Chat**: Integration with Google's Gemini 2.5 Flash model for natural language processing
+- **AI-Powered Chat** uses Gemini Helium by default and streams replies to the browser.
 - **Context-Aware Responses**: Maintains conversation history and portfolio context
 - **RESTful API**: Simple POST endpoint for chat interactions
 - **Serverless Architecture**: Optimized for Vercel serverless deployment
@@ -102,16 +102,13 @@ The backend is designed to enhance portfolio websites by providing an interactiv
 ### Core Dependencies
 
 #### Runtime & Framework
-- **Node.js**: JavaScript runtime (ES2020 module system)
+- **Node.js 22 or newer** runs the backend and the Google Gen AI SDK.
 - **Express.js** v4.18.2: Web application framework
   - Fast, unopinionated, minimalist web framework
   - Robust routing and middleware support
 
 #### AI Integration
-- **@google/generative-ai** v0.21.0: Google Gemini API SDK
-  - Provides access to Gemini 2.5 Flash model
-  - Supports chat conversations with history
-  - Configurable generation parameters
+- `@google/genai` provides the [Gemini Helium](https://aistudio.google.com/docs/models/gemini-helium.md) integration through `GoogleGenAI.models.generateContentStream`.
 
 #### Middleware & Utilities
 - **cors** v2.8.5: Cross-Origin Resource Sharing middleware
@@ -232,73 +229,21 @@ Key Features:
 
 ### 2. Chat Controller (src/controllers/chatController.ts)
 
-#### System Prompt
-```typescript
-const systemPrompt = `You are a helpful AI assistant for a portfolio website. 
-You help visitors learn about the portfolio owner's skills, projects, and experience.
-Be friendly, professional, and concise in your responses.`;
-```
-
-This prompt sets the AI's behavior and tone.
-
-#### Resume Context
-```typescript
-const resumeContext = `
-Portfolio Owner Information:
-- Name: KOH WEI ZHEN
-- Role: Full-stack Developer
-- Skills: TypeScript, React, Node.js, Python
-- Experience: [Add your experience details]
-- Projects: [Add your project details]
-- Education: [Add your education details]
-- Contact: [Add your contact information]
-`;
-```
-
-This context provides the AI with portfolio-specific information.
-
 #### Request Processing Flow
 
-1. **Environment Validation**
-   - Checks for GEMINI_API_KEY in environment variables
-   - Returns 500 error if missing
-
-2. **Input Validation**
-   - Validates that `messages` array exists in request body
-   - Checks that messages array is properly formatted
-   - Ensures last message is from user
-
-3. **AI Initialization**
-   - Creates GoogleGenerativeAI instance with API key
-   - Initializes Gemini 2.5 Flash model
-
-4. **Conversation History Building**
-   - Adds system prompt
-   - Adds resume context
-   - Appends all user/assistant messages from request
-   - Formats messages in Gemini-compatible format
-
-5. **Chat Session Creation**
-   - Starts chat session with conversation history
-   - Configures generation parameters:
-     - `maxOutputTokens`: 1000
-     - `temperature`: 0.7 (controls creativity/randomness)
-
-6. **Response Generation**
-   - Sends last user message to AI
-   - Retrieves AI-generated response
-   - Extracts text from response
-
-7. **Response Return**
-   - Returns JSON: `{ reply: "AI response text" }`
+1. `handleChat` checks for `GEMINI_API_KEY` and validates up to 50 messages. The final turn must be from the user.
+2. `buildGeminiHistory` keeps up to 12 prior messages and skips the browser's initial greeting. `retrieveRelevantContext` selects up to five portfolio records for the current request.
+3. The SDK sends `systemPrompt` as the system instruction, followed by the conversation history and a user turn containing the retrieved facts and visitor question.
+4. Helium uses minimal thinking and a generation budget of 32,768 tokens. The controller limits visible replies to 4,000 characters so they fit the next request's message limit. It aborts generation on overflow, timeout or client disconnect.
+5. The controller streams visible text as `delta` events and sends token usage, finish reason and retrieval metadata in the final `done` event. The latest usage values may arrive separately from the final text.
 
 #### Error Handling
 - API key not configured: 500 error
 - Invalid request format: 400 error
 - Missing messages array: 400 error
 - Last message not from user: 400 error
-- AI processing errors: 500 error with details
-- All errors logged to console
+- Before streaming, upstream errors return HTTP 500 and timeouts return HTTP 504.
+- After streaming starts, failures produce a final `error` event.
 
 ### 3. Chat Routes (src/routes/chat.ts)
 
@@ -384,11 +329,10 @@ Processes chat messages and returns AI-generated responses based on portfolio co
 
 #### Response
 
-**Success Response (200 OK)**:
-```json
-{
-  "reply": "I have experience with TypeScript, React, Node.js, and Python. I'm particularly skilled in building full-stack applications..."
-}
+**Success Response (200 OK)**
+```ndjson
+{"type":"delta","text":"Hello!"}
+{"type":"done","tokenInfo":{"promptTokenCount":120,"candidatesTokenCount":2,"totalTokenCount":122,"finishReason":"STOP"},"contextInfo":{"dataUpdatedAt":"2026-07-29","retrievedSections":[]}}
 ```
 
 **Error Responses**:
@@ -396,14 +340,14 @@ Processes chat messages and returns AI-generated responses based on portfolio co
 **400 Bad Request** - Invalid input:
 ```json
 {
-  "error": "Invalid request: messages array required"
+  "error": "Invalid request: a non-empty messages array is required"
 }
 ```
 
 **400 Bad Request** - Last message not from user:
 ```json
 {
-  "error": "Last message must be from user"
+  "error": "Invalid request: the last message must be from the user"
 }
 ```
 
@@ -417,14 +361,13 @@ Processes chat messages and returns AI-generated responses based on portfolio co
 **500 Internal Server Error** - Processing error:
 ```json
 {
-  "error": "Internal server error",
-  "message": "Detailed error message"
+  "error": "Internal server error"
 }
 ```
 
-#### Response Headers
+#### Successful Response Headers
 ```
-Content-Type: application/json
+Content-Type: application/x-ndjson; charset=utf-8
 Access-Control-Allow-Origin: * (configurable)
 ```
 
@@ -455,7 +398,7 @@ Health check endpoint to verify API is running.
 **Project Metadata**:
 - **name**: portfolio-backend
 - **version**: 1.0.0
-- **description**: Portfolio chatbot backend using Gemini 2.5 Flash
+- **description**: Portfolio chatbot backend using Gemini Helium
 - **type**: module (ES modules)
 - **main**: dist/index.js (production entry)
 
@@ -541,6 +484,14 @@ Health check endpoint to verify API is running.
   3. Click "Get API Key"
   4. Copy the generated key
 
+#### GEMINI_MODEL
+
+Defaults to `gemini-helium` when unset or blank. A value in Vercel overrides the source default. Remove a stale override or set it to `gemini-helium` and redeploy the backend.
+
+#### GEMINI_REQUEST_TIMEOUT_MS
+
+The default is 30,000 ms and the maximum is 120,000 ms. The timer covers the full stream.
+
 #### PORT
 - **Purpose**: Defines the port for local development server
 - **Required**: No (defaults to 3000)
@@ -559,12 +510,16 @@ Health check endpoint to verify API is running.
 **.env** (not committed to git):
 ```env
 GEMINI_API_KEY=your_actual_api_key_here
+GEMINI_MODEL=gemini-helium
+GEMINI_REQUEST_TIMEOUT_MS=30000
 PORT=3000
 ```
 
 **.env.example** (committed as template):
 ```env
-GEMINI_API_KEY=your_actual_api_key
+GEMINI_API_KEY=your_gemini_api_key_here
+GEMINI_MODEL=gemini-helium
+GEMINI_REQUEST_TIMEOUT_MS=30000
 PORT=3000
 ```
 
@@ -693,21 +648,7 @@ Content-Type: application/json
 const systemPrompt = `Your custom behavior description...`;
 ```
 
-**Update Resume Context** (chatController.ts):
-```typescript
-const resumeContext = `
-Portfolio Owner Information:
-- Name: Your Name
-- Role: Your Role
-- Skills: Your Skills
-- Experience: Your Experience
-- Projects: Your Projects
-- Education: Your Education
-- Contact: Your Contact Info
-`;
-```
-
-**Restart Server**: Changes take effect immediately with hot-reload
+Update portfolio facts and `portfolioDataUpdatedAt` in `src/data/portfolioKnowledge.ts`. Restart the development server to load changes.
 
 ---
 
@@ -959,32 +900,7 @@ npm update
 
 ### Response Time Optimization
 
-**Current Factors**:
-- Gemini API latency (0.5-2 seconds typical)
-- Network round-trip time
-- Cold start time (serverless)
-
-**Optimization Strategies**:
-
-1. **Reduce Token Limits**:
-   ```typescript
-   maxOutputTokens: 500 // Faster than 1000
-   ```
-
-2. **Implement Caching**:
-   ```typescript
-   // Cache common queries
-   const cache = new Map();
-   if (cache.has(userMessage)) {
-     return cache.get(userMessage);
-   }
-   ```
-
-3. **Streaming Responses** (Future Enhancement):
-   ```typescript
-   // Stream AI responses as they generate
-   const stream = await chat.sendMessageStream(message);
-   ```
+Measure time to the first `delta` separately from time to `done`. Helium uses `ThinkingLevel.MINIMAL` for interactive chat. The backend retrieves relevant facts for each turn and forwards text as it arrives.
 
 ### Cold Start Mitigation
 
@@ -1084,7 +1000,7 @@ app.use(cors({
 #### Issue: Module Not Found Errors
 
 **Symptoms**:
-- Error: "Cannot find module '@google/generative-ai'"
+- Error: "Cannot find module '@google/genai'"
 - Import errors during deployment
 
 **Solutions**:
@@ -1107,18 +1023,9 @@ npm install
 - Function exceeds execution time limit
 
 **Solutions**:
-1. Hobby plan: 10s limit → Consider Pro plan (60s)
-2. Optimize AI generation parameters
-3. Reduce conversation history length
-4. Implement response streaming
-
-**Configuration**:
-```typescript
-generationConfig: {
-  maxOutputTokens: 500, // Reduce from 1000
-  temperature: 0.5 // Faster than 0.7
-}
-```
+1. Check the deployed function's execution limit and set `GEMINI_REQUEST_TIMEOUT_MS` below it.
+2. Check whether the request timed out before or after the first streamed text.
+3. Review the selected model and the size of the retrieved context in the backend logs.
 
 #### Issue: Invalid Response Format
 
@@ -1151,7 +1058,7 @@ generationConfig: {
 1. Verify API key is valid
 2. Check API quota limits
 3. Review Google AI Studio console
-4. Ensure model name is correct ("gemini-2.5-flash")
+4. Check the deployed `GEMINI_MODEL` override and the model reported in the completion log. The default is `gemini-helium`.
 
 **Verification**:
 - Test API key at [Google AI Studio](https://makersuite.google.com)
@@ -1189,17 +1096,8 @@ vercel logs [deployment-url]
 
 ### Potential Features
 
-#### 1. Response Streaming
-**Benefit**: Faster perceived performance
-**Implementation**:
-```typescript
-// Stream AI responses as they generate
-const stream = await chat.sendMessageStream(message);
-for await (const chunk of stream) {
-  res.write(chunk.text());
-}
-res.end();
-```
+#### 1. Streaming performance metrics
+Track time to the first visible text and the share of requests that time out.
 
 #### 2. Conversation Persistence
 **Benefit**: Resume conversations across sessions
@@ -1311,7 +1209,7 @@ const wss = new WebSocketServer({ server });
 ✅ **Modern Tech Stack**: TypeScript, Express, Gemini AI  
 ✅ **Serverless Architecture**: Optimized for Vercel deployment  
 ✅ **Type-Safe**: Full TypeScript with strict mode  
-✅ **AI-Powered**: Google Gemini 2.5 Flash integration  
+✅ **AI-Powered** with Google Gemini Helium
 ✅ **Developer-Friendly**: Hot-reload, clear structure  
 ✅ **Production-Ready**: Error handling, CORS, environment config  
 ✅ **Well-Documented**: Comprehensive README and deployment guide  
@@ -1337,7 +1235,7 @@ const wss = new WebSocketServer({ server });
 - ✅ Documentation
 
 **Recommended Next Steps**:
-- 🔄 Customize resume context with actual data
+- 🔄 Keep portfolio records current
 - 🔄 Restrict CORS to production domain
 - 🔄 Implement rate limiting
 - 🔄 Add analytics tracking
