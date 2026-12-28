@@ -4,7 +4,9 @@ import {
   HarmBlockThreshold,
   HarmCategory,
   ThinkingLevel,
+  type Interactions,
 } from "@google/genai";
+import { setTimeout as delay } from "node:timers/promises";
 import type { Request, Response } from "express";
 import { portfolioDataUpdatedAt } from "../data/portfolioKnowledge.js";
 import { retrieveRelevantContext } from "../retrieval/contextRetriever.js";
@@ -219,6 +221,93 @@ function writeStreamEvent(res: Response, event: ChatStreamEvent) {
   }
 }
 
+// Both SDK endpoints feed the same client stream. Never retry after opening
+// an upstream stream, since the visitor may already have received text.
+async function* interactionChunks(events: AsyncIterable<Interactions.InteractionSSEEvent>) {
+  for await (const event of events) {
+    if (event.event_type === "error") throw new Error("Gemini interaction failed");
+    if (event.event_type === "step.delta" && event.delta.type === "text") {
+      yield { text: event.delta.text };
+    }
+    if (event.event_type === "interaction.completed") {
+      const { status, usage, model } = event.interaction;
+      if (status !== "completed" && status !== "incomplete") {
+        throw new Error(`Gemini interaction ended with status ${status}`);
+      }
+      yield {
+        modelVersion: model,
+        finishReason: status === "completed" ? "STOP" : "MAX_TOKENS",
+        usageMetadata: {
+          promptTokenCount: usage?.total_input_tokens,
+          candidatesTokenCount: usage?.total_output_tokens,
+          totalTokenCount: usage?.total_tokens,
+        },
+      };
+      return;
+    }
+  }
+  throw new Error("Gemini interaction stream ended without completion");
+}
+
+async function openGeminiStream(
+  apiKey: string,
+  model: string,
+  contents: ReturnType<typeof buildGeminiHistory>,
+  systemInstruction: string,
+  signal: AbortSignal,
+) {
+  const isHelium = model === DEFAULT_GEMINI_MODEL;
+  const client = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: isHelium ? "v1beta" : undefined } });
+  const maxOutputTokens = isHelium ? 32_768 : 1_000;
+  const categories = [
+    HarmCategory.HARM_CATEGORY_HARASSMENT,
+    HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+    HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+    HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+  ];
+  try {
+    return await client.models.generateContentStream({
+      model,
+      contents,
+      config: {
+        systemInstruction,
+        abortSignal: signal,
+        maxOutputTokens,
+        thinkingConfig: isHelium ? { thinkingLevel: ThinkingLevel.MINIMAL } : undefined,
+        safetySettings: categories.map(category => ({
+          category,
+          threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
+        })),
+      },
+    });
+  } catch (error) {
+    if (!(error instanceof ApiError) || ![502, 503].includes(error.status)) throw error;
+    await delay(500, undefined, { signal });
+    // The browser already owns the transcript. Do not persist it at Google.
+    const events = await client.interactions.create({
+      api_version: "v1",
+      model,
+      store: false,
+      stream: true,
+      automatic_continuation: false,
+      system_instruction: systemInstruction,
+      input: contents.map(({ role, parts }) => ({
+        type: role === "user" ? "user_input" as const : "model_output" as const,
+        content: parts.map(({ text }) => ({ type: "text" as const, text })),
+      })),
+      generation_config: {
+        max_output_tokens: maxOutputTokens,
+        thinking_level: isHelium ? "minimal" : undefined,
+      },
+      safety_settings: categories.map(category => ({
+        type: category.replace("HARM_CATEGORY_", "").toLowerCase(),
+        threshold: "block_only_high",
+      })),
+    }, { signal, retries: { strategy: "none" } });
+    return interactionChunks(events);
+  }
+}
+
 export async function handleChat(req: Request, res: Response) {
   const abortController = new AbortController();
   let clientDisconnected = false;
@@ -249,16 +338,6 @@ export async function handleChat(req: Request, res: Response) {
     const lastUserMessage = messages[messages.length - 1];
     const retrieved = retrieveRelevantContext(messages);
     const modelName = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
-    const isHelium = modelName === DEFAULT_GEMINI_MODEL;
-    const genAI = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        // Match the Helium streamGenerateContent endpoint in the text generation guide.
-        apiVersion: isHelium ? "v1beta" : undefined,
-        // Retry one transient upstream failure before any text has streamed.
-        retryOptions: { attempts: 2, httpStatusCodes: [502, 503], initialDelay: 0.5 },
-      },
-    });
 
     const requestTimeoutMs = resolveGeminiRequestTimeoutMs(
       process.env.GEMINI_REQUEST_TIMEOUT_MS,
@@ -268,30 +347,11 @@ export async function handleChat(req: Request, res: Response) {
       abortController.abort();
     }, requestTimeoutMs);
 
-    const stream = await genAI.models.generateContentStream({
-      model: modelName,
-      contents: [
-        ...buildGeminiHistory(messages),
-        { role: "user", parts: [{ text: lastUserMessage.content }] },
-      ],
-      config: {
-        systemInstruction: `${systemPrompt}\n\n${retrieved.context}`,
-        abortSignal: abortController.signal,
-        maxOutputTokens: isHelium ? 32_768 : 1_000,
-        thinkingConfig: isHelium
-          ? { thinkingLevel: ThinkingLevel.MINIMAL }
-          : undefined,
-        safetySettings: [
-          HarmCategory.HARM_CATEGORY_HARASSMENT,
-          HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-          HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-          HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-        ].map((category) => ({
-          category,
-          threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
-        })),
-      },
-    });
+    const contents = buildGeminiHistory(messages);
+    contents.push({ role: "user", parts: [{ text: lastUserMessage.content }] });
+    const stream = await openGeminiStream(
+      apiKey, modelName, contents, `${systemPrompt}\n\n${retrieved.context}`, abortController.signal,
+    );
 
     res.status(200);
     res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
@@ -322,9 +382,10 @@ export async function handleChat(req: Request, res: Response) {
         tokenInfo.candidatesTokenCount = usage.candidatesTokenCount ?? tokenInfo.candidatesTokenCount;
         tokenInfo.totalTokenCount = usage.totalTokenCount ?? tokenInfo.totalTokenCount;
       }
-      tokenInfo.finishReason = chunk.candidates?.[0]?.finishReason
-        ?? chunk.promptFeedback?.blockReason
-        ?? tokenInfo.finishReason;
+      const reason = "finishReason" in chunk ? chunk.finishReason
+        : "candidates" in chunk ? chunk.candidates?.[0]?.finishReason : undefined;
+      const blocked = "promptFeedback" in chunk ? chunk.promptFeedback?.blockReason : undefined;
+      tokenInfo.finishReason = reason ?? blocked ?? tokenInfo.finishReason;
 
       let chunkText = chunk.text;
       if (!chunkText) continue;
@@ -407,7 +468,7 @@ export async function handleChat(req: Request, res: Response) {
     }
 
     if (requestTimedOut) return res.status(504).json({ error: publicError });
-    if (error instanceof ApiError && (error.status === 429 || error.status === 503)) {
+    if (error instanceof Error && "status" in error && (error.status === 429 || error.status === 503)) {
       return res.status(error.status).json({ error: "Chat is busy. Please try again later." });
     }
     return res.status(error instanceof ApiError ? 502 : 500).json({

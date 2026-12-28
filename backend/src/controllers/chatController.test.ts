@@ -194,18 +194,43 @@ test("turn 25 reaches Gemini and turn 26 is refused before calling Gemini", asyn
 
 test("one temporary 503 before streaming can recover without duplicate text", async () => {
   let calls = 0;
-  const upstreamFetch: typeof fetch = async () => {
+  const upstreamFetch: typeof fetch = async (input) => {
     if (++calls === 1) {
       return Response.json({ error: { code: 503, message: "Busy" } }, { status: 503 });
     }
-    return streamResponse(geminiSseEvent("OK", "STOP"));
+    assert.ok(input instanceof Request);
+    assert.equal(new URL(input.url).pathname, "/v1/interactions");
+    const body = JSON.parse(await input.text());
+    assert.equal(body.store, false);
+    assert.equal(body.model, "gemini-helium");
+    assert.equal(body.generation_config.thinking_level, "minimal");
+    assert.deepEqual(body.input.map((item: { type: string }) => item.type),
+      ["user_input", "model_output", "user_input"]);
+    assert.equal(body.safety_settings.length, 4);
+    assert.equal(body.safety_settings[0].type, "harassment");
+    const events = [
+      { event_type: "step.delta", index: 0, delta: { type: "thought_signature", signature: "skip" } },
+      { event_type: "step.delta", index: 1, delta: { type: "text", text: "OK" } },
+      { event_type: "interaction.completed", interaction: {
+        id: "id", model: "gemini-helium", status: "completed",
+        usage: { total_input_tokens: 17, total_output_tokens: 1, total_tokens: 18 },
+      } },
+    ];
+    return streamResponse(events.map(event => `event: ${event.event_type}\n${sseData(event)}`).join(""));
   };
   await withChatServer(upstreamFetch, 3_000, async (port) => {
-    const response = await postChat(port);
+    const response = await postChat(port, [
+      { role: "user", content: "Hello" },
+      { role: "assistant", content: "Hi" },
+      { role: "user", content: "Tell me about his projects" },
+    ]);
     assert.equal(response.status, 200);
     assert.equal(calls, 2);
     const events = response.body.trim().split("\n").map(line => JSON.parse(line));
     assert.deepEqual(events.map(event => event.type), ["delta", "done"]);
+    assert.equal(events[0].text, "OK");
+    assert.equal(events[1].modelVersion, "gemini-helium");
+    assert.equal(events[1].tokenInfo.totalTokenCount, 18);
   });
 });
 

@@ -68,8 +68,8 @@ npm start
 
 The response is a newline-delimited stream. Append each `delta.text` value to
 the current assistant message. The final `done` event contains request metadata.
-When Gemini reports a model version, `done.modelVersion` carries that exact
-value. If the provider omits it, the field is absent.
+`done.modelVersion` carries Google's `modelVersion` for GenerateContent or
+`interaction.model` for Interactions. If Google omits the field, it is absent.
 
 ```ndjson
 {"type":"delta","text":"I have skills in "}
@@ -102,7 +102,10 @@ and a 32,768-token generation budget. Other model overrides retain the
 1,000-token limit and use their own thinking defaults.
 
 Gemini requests time out after 60 seconds by default. Set
-`GEMINI_REQUEST_TIMEOUT_MS` to override it, up to 120 seconds. A 502 or 503 from Gemini before streaming allows one retry within the same deadline.
+`GEMINI_REQUEST_TIMEOUT_MS` to override it, up to 120 seconds. A 502 or 503
+before streaming allows one retry through the v1 Interactions API with the
+same model, safety thresholds and deadline. The retry sets `store: false`
+and uses the conversation supplied by the browser.
 
 Edit CORS settings in `src/index.ts` to restrict origins if needed.
 
