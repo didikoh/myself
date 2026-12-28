@@ -40,11 +40,12 @@ type ChatStreamEvent =
     }
   | { type: "error"; error: string };
 
-const MAX_REQUEST_MESSAGES = 50;
+const MAX_CHAT_TURNS = 25;
+const MAX_REQUEST_MESSAGES = MAX_CHAT_TURNS * 2;
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_MESSAGE_CHARACTERS = 4_000;
 const DEFAULT_GEMINI_MODEL = "gemini-helium";
-const DEFAULT_GEMINI_REQUEST_TIMEOUT_MS = 30_000;
+const DEFAULT_GEMINI_REQUEST_TIMEOUT_MS = 60_000;
 const MAX_GEMINI_REQUEST_TIMEOUT_MS = 120_000;
 
 export function resolveGeminiRequestTimeoutMs(
@@ -116,6 +117,7 @@ function validateMessages(value: unknown):
   }
 
   const messages: Message[] = [];
+  let turns = 0;
 
   for (const candidate of value) {
     if (
@@ -148,6 +150,9 @@ function validateMessages(value: unknown):
       };
     }
 
+    if (role === "user" && ++turns > MAX_CHAT_TURNS) {
+      return { error: `Invalid request: at most ${MAX_CHAT_TURNS} questions are allowed` };
+    }
     messages.push({ role, content: content.trim() });
   }
 
@@ -245,7 +250,13 @@ export async function handleChat(req: Request, res: Response) {
     const retrieved = retrieveRelevantContext(messages);
     const modelName = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
     const isHelium = modelName === DEFAULT_GEMINI_MODEL;
-    const genAI = new GoogleGenAI({ apiKey });
+    const genAI = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        // Retry one transient upstream failure before any text has streamed.
+        retryOptions: { attempts: 2, httpStatusCodes: [502, 503], initialDelay: 0.5 },
+      },
+    });
 
     const requestTimeoutMs = resolveGeminiRequestTimeoutMs(
       process.env.GEMINI_REQUEST_TIMEOUT_MS,
@@ -393,11 +404,12 @@ export async function handleChat(req: Request, res: Response) {
       return res.end();
     }
 
-    const upstreamStatus = error instanceof ApiError ? error.status : undefined;
-    const status = requestTimedOut ? 504 : upstreamStatus === 429 ? 429
-      : upstreamStatus === 503 ? 503 : upstreamStatus ? 502 : 500;
-    return res.status(status).json({
-      error: requestTimedOut ? publicError : "Internal server error",
+    if (requestTimedOut) return res.status(504).json({ error: publicError });
+    if (error instanceof ApiError && (error.status === 429 || error.status === 503)) {
+      return res.status(error.status).json({ error: "Chat is busy. Please try again later." });
+    }
+    return res.status(error instanceof ApiError ? 502 : 500).json({
+      error: "Internal server error",
       ...(process.env.NODE_ENV === "production"
         ? {}
         : {

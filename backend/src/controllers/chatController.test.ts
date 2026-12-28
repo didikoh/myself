@@ -166,13 +166,47 @@ function geminiSseEvent(
 }
 
 test("resolveGeminiRequestTimeoutMs uses a bounded positive timeout", () => {
-  assert.equal(resolveGeminiRequestTimeoutMs(undefined), 30_000);
-  assert.equal(resolveGeminiRequestTimeoutMs(""), 30_000);
-  assert.equal(resolveGeminiRequestTimeoutMs("invalid"), 30_000);
-  assert.equal(resolveGeminiRequestTimeoutMs("-1"), 30_000);
-  assert.equal(resolveGeminiRequestTimeoutMs("0.5"), 30_000);
+  assert.equal(resolveGeminiRequestTimeoutMs(undefined), 60_000);
+  assert.equal(resolveGeminiRequestTimeoutMs(""), 60_000);
+  assert.equal(resolveGeminiRequestTimeoutMs("invalid"), 60_000);
+  assert.equal(resolveGeminiRequestTimeoutMs("-1"), 60_000);
+  assert.equal(resolveGeminiRequestTimeoutMs("0.5"), 60_000);
   assert.equal(resolveGeminiRequestTimeoutMs("2500.9"), 2_500);
   assert.equal(resolveGeminiRequestTimeoutMs("999999"), 120_000);
+});
+
+test("turn 25 reaches Gemini and turn 26 is refused before calling Gemini", async () => {
+  let calls = 0;
+  const upstreamFetch: typeof fetch = async () => {
+    calls++;
+    return streamResponse(geminiSseEvent("OK", "STOP"));
+  };
+  await withChatServer(upstreamFetch, 1_000, async (port) => {
+    const user = { role: "user", content: "Hello" };
+    const assistant = { role: "assistant", content: "Hi" };
+    const messages = Array.from({ length: 25 }, () => [assistant, user]).flat();
+    assert.equal((await postChat(port, messages)).status, 200);
+    assert.equal((await postChat(port, [...messages, assistant, user])).status, 400);
+    assert.equal((await postChat(port, Array(26).fill(user))).status, 400);
+    assert.equal(calls, 1);
+  });
+});
+
+test("one temporary 503 before streaming can recover without duplicate text", async () => {
+  let calls = 0;
+  const upstreamFetch: typeof fetch = async () => {
+    if (++calls === 1) {
+      return Response.json({ error: { code: 503, message: "Busy" } }, { status: 503 });
+    }
+    return streamResponse(geminiSseEvent("OK", "STOP"));
+  };
+  await withChatServer(upstreamFetch, 3_000, async (port) => {
+    const response = await postChat(port);
+    assert.equal(response.status, 200);
+    assert.equal(calls, 2);
+    const events = response.body.trim().split("\n").map(line => JSON.parse(line));
+    assert.deepEqual(events.map(event => event.type), ["delta", "done"]);
+  });
 });
 
 test("handleChat sends recent turns and retrieved facts to Helium by default", async () => {

@@ -231,7 +231,7 @@ Key Features:
 
 #### Request Processing Flow
 
-1. `handleChat` checks for `GEMINI_API_KEY` and validates up to 50 messages. The final turn must be from the user.
+1. `handleChat` checks for `GEMINI_API_KEY` and validates up to 50 messages with at most 25 visitor questions. The final turn must be from the user.
 2. `buildGeminiHistory` keeps up to 12 prior messages and skips the browser's initial greeting. `retrieveRelevantContext` selects up to five portfolio records for the current request.
 3. The SDK sends `systemPrompt` as the system instruction, followed by the conversation history and a user turn containing the retrieved facts and visitor question.
 4. Helium uses minimal thinking and a generation budget of 32,768 tokens. The controller limits visible replies to 4,000 characters so they fit the next request's message limit. It aborts generation on overflow, timeout or client disconnect.
@@ -242,7 +242,7 @@ Key Features:
 - Invalid request format: 400 error
 - Missing messages array: 400 error
 - Last message not from user: 400 error
-- Before streaming, upstream errors return HTTP 500 and timeouts return HTTP 504.
+- Before streaming, upstream errors return HTTP 502, 503 or 429, and timeouts return HTTP 504. A 502 or 503 from Gemini allows one retry within the original deadline.
 - After streaming starts, failures produce a final `error` event.
 
 ### 3. Chat Routes (src/routes/chat.ts)
@@ -490,7 +490,7 @@ Defaults to `gemini-helium` when unset or blank. A value in Vercel overrides the
 
 #### GEMINI_REQUEST_TIMEOUT_MS
 
-The default is 30,000 ms and the maximum is 120,000 ms. The timer covers the full stream.
+The default is 60,000 ms and the maximum is 120,000 ms. The timer covers the full stream.
 
 #### PORT
 - **Purpose**: Defines the port for local development server
@@ -511,7 +511,7 @@ The default is 30,000 ms and the maximum is 120,000 ms. The timer covers the ful
 ```env
 GEMINI_API_KEY=your_actual_api_key_here
 GEMINI_MODEL=gemini-helium
-GEMINI_REQUEST_TIMEOUT_MS=30000
+GEMINI_REQUEST_TIMEOUT_MS=60000
 PORT=3000
 ```
 
@@ -519,7 +519,7 @@ PORT=3000
 ```env
 GEMINI_API_KEY=your_gemini_api_key_here
 GEMINI_MODEL=gemini-helium
-GEMINI_REQUEST_TIMEOUT_MS=30000
+GEMINI_REQUEST_TIMEOUT_MS=60000
 PORT=3000
 ```
 

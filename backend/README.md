@@ -20,7 +20,7 @@ cp .env.example .env
 ```
 GEMINI_API_KEY=your_actual_api_key
 GEMINI_MODEL=gemini-helium
-GEMINI_REQUEST_TIMEOUT_MS=30000
+GEMINI_REQUEST_TIMEOUT_MS=60000
 PORT=3000
 ```
 
@@ -100,8 +100,8 @@ value overrides this default. Helium uses minimal thinking for low chat latency
 and a 32,768-token generation budget. Other model overrides retain the
 1,000-token limit and use their own thinking defaults.
 
-Gemini requests time out after 30 seconds by default. Set
-`GEMINI_REQUEST_TIMEOUT_MS` to override it, up to 120 seconds.
+Gemini requests time out after 60 seconds by default. Set
+`GEMINI_REQUEST_TIMEOUT_MS` to override it, up to 120 seconds. A 502 or 503 from Gemini before streaming allows one retry within the same deadline.
 
 Edit CORS settings in `src/index.ts` to restrict origins if needed.
 
@@ -134,6 +134,6 @@ backend/
 
 - CORS is configured to allow all origins (restrict this in production)
 - API key is read from `GEMINI_API_KEY`
-- Chat history is capped at 12 prior messages and each message at 4,000 characters.
+- Each conversation allows 25 questions (up to 50 messages per request). The model history is capped at 12 prior messages and each message at 4,000 characters.
   If a reply exceeds that length, the server stops generation with
   `finishReason: "MAX_CHARACTERS"` so the browser can send it back on the next turn.
