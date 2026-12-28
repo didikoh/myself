@@ -226,7 +226,7 @@ test("handleChat sends recent turns and retrieved facts to Helium by default", a
       { role: "user", content: "Does he use TypeScript?" },
     ]);
     assert.equal(response.status, 200);
-    assert.match(new URL(url).pathname, /\/models\/gemini-helium:streamGenerateContent$/);
+    assert.equal(new URL(url).pathname, "/v1beta/models/gemini-helium:streamGenerateContent");
     const request = JSON.parse(body);
     assert.match(request.systemInstruction.parts[0].text, /portfolio and opportunity assistant/);
     assert.deepEqual(request.contents.slice(0, -1), [

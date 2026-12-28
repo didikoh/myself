@@ -96,7 +96,8 @@ through `RetrievalOptions`. Run `npm test` from a checkout containing both
 
 Edit `systemPrompt` in `src/controllers/chatController.ts` to change assistant
 behaviour. An unset or blank `GEMINI_MODEL` selects `gemini-helium`. A nonempty
-value overrides this default. Helium uses minimal thinking for low chat latency
+value overrides this default. Helium uses the [v1beta streaming endpoint](https://aistudio.google.com/docs/text-generation.md?generate-content=true)
+and minimal thinking for low chat latency
 and a 32,768-token generation budget. Other model overrides retain the
 1,000-token limit and use their own thinking defaults.
 

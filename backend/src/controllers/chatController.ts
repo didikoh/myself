@@ -253,6 +253,8 @@ export async function handleChat(req: Request, res: Response) {
     const genAI = new GoogleGenAI({
       apiKey,
       httpOptions: {
+        // Match the Helium streamGenerateContent endpoint in the text generation guide.
+        apiVersion: isHelium ? "v1beta" : undefined,
         // Retry one transient upstream failure before any text has streamed.
         retryOptions: { attempts: 2, httpStatusCodes: [502, 503], initialDelay: 0.5 },
       },
