@@ -87,10 +87,12 @@ Portfolio facts are stored as small, searchable records in
 `src/data/portfolioKnowledge.ts`. Update those records and
 `portfolioDataUpdatedAt` when the public portfolio changes.
 
-`src/retrieval/contextRetriever.ts` ranks the current question and recent turns,
-then sends at most five relevant records to Gemini. The full portfolio is no
-longer included in every prompt. Retrieval limits can be adjusted through
-`RetrievalOptions`.
+`src/retrieval/contextRetriever.ts` indexes portfolio records once per process.
+It maps common Chinese queries to English keywords and uses recent visitor
+questions to resolve follow-ups. The controller includes up to five records
+in the system instruction, separate from the conversation. Adjust the limits
+through `RetrievalOptions`. Run `npm test` from a checkout containing both
+`backend` and `frontend` to check the published names, links and skills.
 
 Edit `systemPrompt` in `src/controllers/chatController.ts` to change assistant
 behaviour. An unset or blank `GEMINI_MODEL` selects `gemini-helium`. A nonempty

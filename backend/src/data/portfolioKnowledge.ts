@@ -5,6 +5,7 @@ export type KnowledgeCategory =
   | "skills"
   | "experience"
   | "projects"
+  | "lab"
   | "interests";
 
 export interface KnowledgeChunk {
@@ -18,7 +19,7 @@ export interface KnowledgeChunk {
 
 // Keep this date in sync with the portfolio content below. It lets the model
 // distinguish a current "Present" role from undated training data.
-export const portfolioDataUpdatedAt = "2026-07-28";
+export const portfolioDataUpdatedAt = "2026-12-28";
 
 export const portfolioKnowledge: KnowledgeChunk[] = [
   {
@@ -26,7 +27,7 @@ export const portfolioKnowledge: KnowledgeChunk[] = [
     category: "profile",
     title: "Profile summary",
     content:
-      "Koh Wei Zhen is a Kuala Lumpur-based Game Developer and Web Developer. He is a software developer experienced in full-stack web applications, interactive 3D sales platforms, AI chatbots, multiplayer games, blockchain integrations, and immersive XR experiences. His main technologies include React, TypeScript, PHP, MySQL, Angular, C#, Python, Babylon.js, Unity, and Unreal Engine.",
+      "Koh Wei Zhen (许伟振) is a Game Developer and Web Developer based in Kuala Lumpur, Malaysia. He can work remotely with teams worldwide. He has experience building full-stack web applications, interactive 3D sales platforms, AI chatbots, multiplayer games, blockchain integrations, and immersive XR experiences. His main technologies include React, TypeScript, PHP, MySQL, Angular, C#, Python, Babylon.js, Unity, and Unreal Engine.",
     keywords: [
       "Koh Wei Zhen",
       "about",
@@ -40,6 +41,9 @@ export const portfolioKnowledge: KnowledgeChunk[] = [
       "who are you",
       "developer",
       "Kuala Lumpur",
+      "location",
+      "based",
+      "remote",
     ],
     priority: 10,
   },
@@ -48,7 +52,7 @@ export const portfolioKnowledge: KnowledgeChunk[] = [
     category: "profile",
     title: "Contact options and social links",
     content:
-      "Visitors can contact Koh Wei Zhen directly by WhatsApp at +60 18-219 8225 (https://wa.me/60182198225) or by email at didikoh@hotmail.com. They can also use the Contact section and message form on this portfolio page. Professional and social profiles: GitHub: https://github.com/didikoh. LinkedIn: https://www.linkedin.com/in/wei-zhen-koh-54bb651a2/. Facebook: https://www.facebook.com/didi.koh.9/. Instagram: https://instagram.com/didikoh.",
+      "Visitors can contact Koh Wei Zhen directly by WhatsApp at +60 18-219 8225 (https://wa.me/60182198225) or by email at didikoh@hotmail.com. The portfolio at https://kooteefamily.com/portfolio/ has a Contact section with a message form. Professional and social profiles: GitHub: https://github.com/didikoh. LinkedIn: https://www.linkedin.com/in/wei-zhen-koh-54bb651a2/. Facebook: https://www.facebook.com/didi.koh.9/. Instagram: https://instagram.com/didikoh.",
     keywords: [
       "contact",
       "contact form",
@@ -274,7 +278,7 @@ export const portfolioKnowledge: KnowledgeChunk[] = [
     category: "projects",
     title: "The Rise — Guocoland Masterplan",
     content:
-      "A real-time 3D masterplan viewer built with React, TypeScript, and Babylon.js. It has property filters, land-material switching, toggleable building models, and integrated unit information. Website: https://goprop360.com/goland/therise/masterplan.",
+      "Featured project. A real-time 3D masterplan viewer built with React, TypeScript, and Babylon.js. It has property filters, land-material switching, toggleable building models, and integrated unit information. Website: https://goprop360.com/goland/therise/masterplan.",
     keywords: [
       "project",
       "The Rise",
@@ -306,7 +310,7 @@ export const portfolioKnowledge: KnowledgeChunk[] = [
     category: "projects",
     title: "Exsim Causewayz JBCC",
     content:
-      "A fully interactive 3D web platform for Causewayz Square at JBCC, featuring Babylon.js scenes, 360-degree tours, and floor plans. Technologies: React, TypeScript, Babylon.js. Website: https://causewayz.com.my/.",
+      "Featured project. A fully interactive 3D web platform for Causewayz Square at JBCC, featuring Babylon.js scenes, 360-degree tours, and floor plans. Technologies: React, TypeScript, Babylon.js. Website: https://causewayz.com.my/.",
     keywords: ["project", "Exsim", "Causewayz", "JBCC", "360 tour", "floor plan"],
     priority: 9,
   },
@@ -361,7 +365,7 @@ export const portfolioKnowledge: KnowledgeChunk[] = [
     title: "GoProp Platform",
     content:
       "A full-stack real-estate platform with interactive 3D visuals and region-based facility, landmark, amenity, and property information across multiple cities. It includes LLM integration. Technologies: React, TypeScript, PHP, MySQL, LLM Integration, Babylon.js. Website: https://goprop.ai/platform.",
-    keywords: ["project", "GoProp", "platform", "LLM", "real estate", "full stack"],
+    keywords: ["project", "GoProp", "platform", "AI", "LLM", "real estate", "full stack"],
     priority: 8,
   },
   {
@@ -396,7 +400,7 @@ export const portfolioKnowledge: KnowledgeChunk[] = [
     category: "projects",
     title: "Be-studio System",
     content:
-      "A React and TypeScript membership and class-management system with course purchases, credit tracking, coupons, user accounts, and an admin dashboard for members, classes, and transactions. Backend technologies: PHP and MySQL. Website: https://bestudiobp.com/.",
+      "Featured project. A React and TypeScript membership and class-management system with course purchases, credit tracking, coupons, user accounts, and an admin dashboard for members, classes, and transactions. Backend technologies: PHP and MySQL. Website: https://bestudiobp.com/.",
     keywords: ["project", "Be-studio", "membership", "class management", "admin dashboard"],
     priority: 9,
   },
@@ -412,11 +416,35 @@ export const portfolioKnowledge: KnowledgeChunk[] = [
   {
     id: "project-mekk",
     category: "projects",
-    title: "Mekk playground project",
+    title: "Mekk",
     content:
       "Mekk is a playful cat-chasing-mouse game where players catch mice, build combos, and chase a high score. Technologies: React, TypeScript, Vite, PixiJS. Website: https://kooteefamily.com/mekk.",
     keywords: ["project", "playground", "personal project", "Mekk", "cat game", "PixiJS"],
     priority: 7,
+  },
+  {
+    id: "lab-rim-fitment",
+    category: "lab",
+    title: "Rim Fitment Visualizer",
+    content:
+      "Lab project (轮圈搭配可视化工具). Preview wheel styles and sizes on a Honda Civic or Proton X50. The public demo is the 2D explorer. The 3D prototype supports orbiting the car and adjusting wheel speed. Technologies: Next.js, Three.js, React Three Fiber. Demo: https://rim-fitment-visualizer.vercel.app/explore",
+    keywords: ["lab", "rim fitment", "wheels", "Civic", "Proton X50", "Three.js"],
+  },
+  {
+    id: "lab-pixel-grid",
+    category: "lab",
+    title: "Pixel Grid Studio",
+    content:
+      "Lab project. An open-source Windows pixel art editor with layers and frame-by-frame animation. Save artwork as .pixel.json and export PNGs or sprite sheets. Technologies: Tauri, React, TypeScript. Repository: https://github.com/didikoh/text-to-pixel-grid-editor",
+    keywords: ["lab", "pixel art", "sprite sheets", "Tauri", "pixel grid editor"],
+  },
+  {
+    id: "lab-board-game",
+    category: "lab",
+    title: "AI Board Game Studio",
+    content:
+      "Lab project (AI 桌游设计实验室). A team of AI agents drafts game rules, simulates playtesting and checks balance. Users can review and revise the design and export a Markdown rulebook. Technologies: Next.js, TypeScript, Ollama. Repository: https://github.com/didikoh/ai-board-game-studio",
+    keywords: ["lab", "board game", "Ollama", "playtesting", "multi-agent"],
   },
   {
     id: "interests-current",

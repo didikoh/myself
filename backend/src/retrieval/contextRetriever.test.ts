@@ -6,6 +6,65 @@ function retrieve(question: string) {
   return retrieveRelevantContext([{ role: "user", content: question }]);
 }
 
+test("Chinese questions retrieve the intended facts with or without the owner's name", () => {
+  for (const [question, expected] of [
+    ["请介绍一下许伟振", "profile-summary"],
+    ["他现在在哪家公司工作？", "experience-ck-group"],
+    ["他毕业于哪所大学？", "education-degree"],
+    ["他的邮箱是多少？", "profile-contact"],
+    ["你有区块链经验吗？", "experience-art-wardens"],
+    ["他会用虚幻引擎吗？", "skills-game-3d-xr"],
+    ["他有什么兴趣爱好？", "interests-current"],
+    ["可以远程工作吗？", "profile-summary"],
+    ["Koh Wei Zhen's current employer", "experience-ck-group"],
+  ]) {
+    assert.equal(retrieve(question).chunks[0]?.id, expected, question);
+  }
+  assert.equal(retrieve("许伟振的工作经历").chunks.length, 5);
+  assert.equal(retrieve("他有 AWS 经验吗？").chunks.length, 0);
+  assert.match(retrieve("想请他合作开发游戏，怎么联系？").context, /wa\.me/);
+});
+
+test("answer text and the local welcome do not influence the next topic", () => {
+  const prior = [
+    { role: "assistant", content: "Koh Wei Zhen's experience, projects, role and collaboration" },
+    { role: "user", content: "Tell me about his work experience" },
+    { role: "assistant", content: "CK Group, Fusionex, PHP, MySQL, React" },
+  ];
+  for (const content of ["你好", "他是什么学历？", "Does he have AWS experience?"]) {
+    assert.deepEqual(
+      retrieveRelevantContext([...prior, { role: "user", content }]),
+      retrieve(content),
+    );
+  }
+});
+
+test("follow-ups keep the named project across a language switch", () => {
+  const questions = ["Tell me about AI Board Game Studio", "它用了什么技术？", "有链接吗？"];
+  const result = retrieveRelevantContext(questions.map((content) => ({ role: "user", content })));
+  assert.equal(result.chunks[0]?.id, "lab-board-game");
+  assert.match(result.context, /github\.com\/didikoh\/ai-board-game-studio/);
+});
+
+test("section and project names stay distinct from opportunity requests", () => {
+  for (const question of ["有哪些 Lab 项目？", "Show me the Lab projects"]) {
+    const result = retrieve(question);
+    assert.equal(result.chunks.length, 3);
+    assert.ok(result.chunks.every((chunk) => chunk.category === "lab"));
+  }
+  assert.deepEqual(retrieve("Rim Fitment Visualizer").chunks.map(c => c.id), ["lab-rim-fitment"]);
+  assert.deepEqual(retrieve("创意乐园").chunks.map(c => c.id).sort(), ["project-mekk", "project-meow-book"]);
+  assert.equal(retrieve("AI 桌游设计实验室用什么技术？").chunks[0]?.id, "lab-board-game");
+  assert.equal(retrieve("AI projects").chunks.some(c => c.id === "lab-board-game"), true);
+});
+
+test("the context limit includes the header and separators and never cuts a record", () => {
+  const result = retrieveRelevantContext([{ role: "user", content: "current job" }], { maxCharacters: 500 });
+  assert.ok(result.totalCharacters <= 500);
+  assert.equal(result.totalCharacters, result.context.length);
+  assert.doesNotMatch(result.context, /Software Developer at CK Group/);
+});
+
 test("retrieves only the relevant skill group for a specific stack question", () => {
   const result = retrieve("Does he know Next.js and PostgreSQL?");
 

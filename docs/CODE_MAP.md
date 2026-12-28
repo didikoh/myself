@@ -20,6 +20,8 @@
 
 - `backend/src/index.ts` (local) and `backend/api/index.ts` (Vercel) mount `chatRouter` from `backend/src/routes/chat.ts`. It routes `POST /api/chat` to `handleChat` in `backend/src/controllers/chatController.ts`.
 - `handleChat` combines `buildGeminiHistory` with `retrieveRelevantContext` from `backend/src/retrieval/contextRetriever.ts`, which selects records from `backend/src/data/portfolioKnowledge.ts`. `GEMINI_MODEL` overrides `DEFAULT_GEMINI_MODEL` (`gemini-helium`). The controller converts `@google/genai`'s `models.generateContentStream` output into NDJSON for `consumeChatStream` in `frontend/src/components/Chatbot/chatStream.ts`. `backend/src/controllers/chatController.test.ts` exercises the SDK with a mocked upstream fetch.
+- `normalizeQuery` and `rankChunks` map Chinese and English questions to the in-memory index. `searchQuery` uses previous user questions for follow-ups. `handleChat` places the retrieved records in the system instruction. `backend/tests/portfolioAlignment.test.ts` checks retrieval against frontend portfolio and Lab data.
+- Vercel project `didikohs-projects/myself` deploys from GitHub `main`. The production endpoint is `https://myself-phi-opal.vercel.app/api/chat`. The final event's optional `modelVersion` comes from the Gemini response, independent of the model requested.
 
 ## Internationalization
 
