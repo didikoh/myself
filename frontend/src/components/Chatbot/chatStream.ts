@@ -1,5 +1,6 @@
 export interface ChatApiResponse {
   reply?: string;
+  modelVersion?: string;
   tokenInfo?: {
     promptTokenCount?: number;
     candidatesTokenCount?: number;
@@ -16,6 +17,7 @@ type ChatStreamEvent =
   | { type: 'delta'; text: string }
   | {
       type: 'done';
+      modelVersion?: string;
       tokenInfo?: ChatApiResponse['tokenInfo'];
       contextInfo?: ChatApiResponse['contextInfo'];
     }
@@ -31,6 +33,7 @@ export const parseChatStreamEvent = (line: string): ChatStreamEvent => {
   if (event.type === 'done') {
     return {
       type: 'done',
+      modelVersion: event.modelVersion,
       tokenInfo: event.tokenInfo,
       contextInfo: event.contextInfo,
     };
@@ -76,6 +79,7 @@ export const consumeChatStream = async (
 
     receivedDoneEvent = true;
     apiResponse = {
+      modelVersion: event.modelVersion,
       tokenInfo: event.tokenInfo,
       contextInfo: event.contextInfo,
     };

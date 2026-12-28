@@ -24,6 +24,7 @@ describe('consumeChatStream', () => {
       JSON.stringify({ type: 'delta', text: 'world' }),
       JSON.stringify({
         type: 'done',
+        modelVersion: 'gemini-helium',
         tokenInfo: { totalTokenCount: 42, finishReason: 'STOP' },
         contextInfo: { retrievedSections: ['profile'] },
       }),
@@ -44,6 +45,7 @@ describe('consumeChatStream', () => {
     expect(result).toEqual({
       reply: 'Hello 👋 world',
       apiResponse: {
+        modelVersion: 'gemini-helium',
         tokenInfo: { totalTokenCount: 42, finishReason: 'STOP' },
         contextInfo: { retrievedSections: ['profile'] },
       },

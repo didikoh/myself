@@ -3,13 +3,8 @@ import { useTranslation } from 'react-i18next';
 import styles from './Chatbot.module.css';
 import { consumeChatStream } from './chatStream';
 import type { ChatApiResponse } from './chatStream';
-
-interface Message {
-  role: 'user' | 'assistant';
-  content: string;
-  translationKey?: string;
-  translationPrefix?: string;
-}
+import AssistantText from './AssistantText';
+import { hasReachedTurnLimit, maxChatTurns, maxMessageCharacters, type Message } from './chatMessages';
 
 const conversationStorageKey = 'portfolio-chat-conversation-id';
 
@@ -106,24 +101,6 @@ const welcomeMessage: Message = {
   translationKey: 'chatbot.welcome',
 };
 
-// Function to format Gemini response with proper styling
-const formatGeminiText = (text: string): string => {
-  return text
-    // Convert **bold** to <strong>
-    .replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    // Convert *italic* to <em>
-    .replace(/\*(.+?)\*/g, '<em>$1</em>')
-    // Convert `code` to <code>
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    // Convert ```code blocks``` to <pre><code>
-    .replace(/```([\s\S]+?)```/g, '<pre><code>$1</code></pre>')
-    // Convert URLs to clickable links (must be before line breaks)
-    .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>')
-    // Convert line breaks to <br>
-    .replace(/\n/g, '<br>');
-};
-
 const Chatbot: React.FC = () => {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
@@ -131,6 +108,7 @@ const Chatbot: React.FC = () => {
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
+  const limitReached = hasReachedTurnLimit(messages);
   const conversationIdRef = useRef<string | null>(null);
   const activeRequestRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -153,7 +131,7 @@ const Chatbot: React.FC = () => {
   }, []);
 
   const handleSendMessage = async () => {
-    if (!inputValue.trim() || isLoading) return;
+    if (!inputValue.trim() || activeRequestRef.current || limitReached) return;
 
     const userMessage: Message = {
       role: 'user',
@@ -171,6 +149,7 @@ const Chatbot: React.FC = () => {
     setIsStreaming(false);
 
     let streamedReply = '';
+    let failureKey = 'chatbot.error';
 
     try {
       // Use localhost in development, production URL otherwise
@@ -184,12 +163,17 @@ const Chatbot: React.FC = () => {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          messages: newMessages.map(({ role, content }) => ({ role, content }))
+          messages: newMessages.map(({ role, content, translationPrefix }) => ({
+            role,
+            content: translationPrefix?.trim() || content,
+          })),
         }),
         signal: requestController.signal,
       });
 
       if (!response.ok) {
+        if (response.status === 429 || response.status === 503) failureKey = 'chatbot.busy';
+        if (response.status === 504) failureKey = 'chatbot.timeout';
         let errorMessage = t('chatbot.requestError');
 
         try {
@@ -210,6 +194,7 @@ const Chatbot: React.FC = () => {
         const streamedResponse = await consumeChatStream(
           response,
           (_text, fullReply) => {
+            if (requestController.signal.aborted) return;
             streamedReply = fullReply;
             setIsStreaming(true);
             setMessages([...newMessages, {
@@ -226,19 +211,7 @@ const Chatbot: React.FC = () => {
         replyContent = data.reply || '';
       }
       
-      // Debug logging
-      // console.log('📦 Full API Response:', data);
-      // console.log('💬 Reply content:', data.reply);
-      // console.log('📏 Reply length:', data.reply?.length);
-      
-      // Log token usage if available
-      if (data.tokenInfo) {
-        console.log('🤖 Token Usage:', {
-          prompt: data.tokenInfo.promptTokenCount,
-          response: data.tokenInfo.candidatesTokenCount,
-          total: data.tokenInfo.totalTokenCount
-        });
-      }
+      if (requestController.signal.aborted) return;
       
       const emptyReply = !replyContent.trim();
       if (emptyReply) replyContent = t('chatbot.emptyReply');
@@ -265,7 +238,7 @@ const Chatbot: React.FC = () => {
       }
 
       console.error('Error sending message:', error);
-      const translationKey = streamedReply ? 'chatbot.interrupted' : 'chatbot.error';
+      const translationKey = streamedReply ? 'chatbot.interrupted' : failureKey;
       const translationPrefix = streamedReply ? `${streamedReply}\n\n` : '';
       const errorReply = `${translationPrefix}${t(translationKey)}`;
       setMessages([...newMessages, {
@@ -380,14 +353,11 @@ const Chatbot: React.FC = () => {
                     {message.content}
                   </div>
                 ) : (
-                  <div 
-                    className={styles.messageContent}
-                    dangerouslySetInnerHTML={{ 
-                      __html: formatGeminiText(message.translationKey
-                        ? `${message.translationPrefix || ''}${t(message.translationKey)}`
-                        : message.content || '')
-                    }}
-                  />
+                  <div className={styles.messageContent}>
+                    <AssistantText text={message.translationKey
+                      ? `${message.translationPrefix || ''}${t(message.translationKey)}`
+                      : message.content} />
+                  </div>
                 )}
               </div>
             ))}
@@ -405,7 +375,11 @@ const Chatbot: React.FC = () => {
             <div ref={messagesEndRef} />
           </div>
 
-          <div className={styles.inputContainer}>
+          {limitReached && !isLoading ? (
+            <div className={styles.inputContainer} role="status">
+              {t('chatbot.turnLimit', { count: maxChatTurns })}
+            </div>
+          ) : <div className={styles.inputContainer}>
             <textarea
               className={styles.input}
               value={inputValue}
@@ -414,6 +388,7 @@ const Chatbot: React.FC = () => {
               placeholder={t('chatbot.placeholder')}
               aria-label={t('chatbot.inputLabel')}
               rows={1}
+              maxLength={maxMessageCharacters}
               disabled={isLoading}
             />
             <button
@@ -427,7 +402,7 @@ const Chatbot: React.FC = () => {
                 <polygon points="22 2 15 22 11 13 2 9 22 2" />
               </svg>
             </button>
-          </div>
+          </div>}
         </div>
       )}
     </>
