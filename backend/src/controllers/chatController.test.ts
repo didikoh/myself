@@ -192,6 +192,117 @@ test("turn 25 reaches Gemini and turn 26 is refused before calling Gemini", asyn
   });
 });
 
+const quotaError = { error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Quota exhausted" } };
+const limited = () => Response.json(quotaError, { status: 429 });
+const heliumPath = "/v1beta/models/gemini-helium:streamGenerateContent";
+const flashLitePath = "/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent";
+
+function parseEvents(response: TestHttpResponse) {
+  return response.body.trim().split("\n").map(line => JSON.parse(line));
+}
+
+test("Helium 429 switches the same bilingual turn, cools down and returns to Helium", async t => {
+  const paths: string[] = [];
+  const bodies: string[] = [];
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const upstreamFetch: typeof fetch = async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    paths.push(path);
+    bodies.push(String(init?.body));
+    if (paths.length === 1) return limited();
+    const modelVersion = path === flashLitePath ? "gemini-3.5-flash-lite-001" : "gemini-helium";
+    return streamResponse(sseData({ modelVersion }) + geminiSseEvent("MySQL", "STOP"));
+  };
+  await withChatServer(upstreamFetch, 2_000, async port => {
+    const messages = [
+      { role: "user", content: "What is MeowBook?" },
+      { role: "assistant", content: "A community yearbook for cats." },
+      { role: "user", content: "它用了什么数据库？" },
+    ];
+    const response = await postChat(port, messages);
+    assert.equal(response.status, 200);
+    assert.deepEqual(paths, [heliumPath, flashLitePath]);
+    const [primary, backup] = bodies.map(body => JSON.parse(body));
+    assert.deepEqual(backup.contents, primary.contents);
+    assert.deepEqual(backup.systemInstruction, primary.systemInstruction);
+    assert.deepEqual(backup.safetySettings, primary.safetySettings);
+    assert.equal(backup.generationConfig.maxOutputTokens, 4_096);
+    const [delta, done] = parseEvents(response);
+    assert.deepEqual(delta, { type: "delta", text: "MySQL" });
+    assert.equal(done.fallbackReason, "rate_limit");
+    assert.equal(done.modelVersion, "gemini-3.5-flash-lite-001");
+    assert.deepEqual(done.contextInfo.retrievedSections, ["project-meow-book"]);
+
+    const during = parseEvents(await postChat(port, messages)).at(-1);
+    assert.equal(during.fallbackReason, "rate_limit_cooldown");
+    assert.deepEqual(paths, [heliumPath, flashLitePath, flashLitePath]);
+    now += 60_001;
+    const restored = parseEvents(await postChat(port, messages)).at(-1);
+    assert.equal(restored.fallbackReason, undefined);
+    assert.equal(restored.modelVersion, "gemini-helium");
+    assert.equal(paths.at(-1), heliumPath);
+  });
+});
+
+test("a 429 on the Interactions retry also switches once before any text", async () => {
+  const paths: string[] = [];
+  await withChatServer(async input => {
+    paths.push(new URL(input instanceof Request ? input.url : String(input)).pathname);
+    if (paths.length === 1) return Response.json({ error: { code: 503 } }, { status: 503 });
+    if (paths.length === 2) return limited();
+    return streamResponse(geminiSseEvent("OK", "STOP"));
+  }, 3_000, async port => {
+    const response = await postChat(port);
+    assert.equal(response.status, 200);
+    assert.deepEqual(paths, [heliumPath, "/v1/interactions", flashLitePath]);
+    assert.equal(parseEvents(response).at(-1).fallbackReason, "rate_limit");
+  });
+});
+
+test("a quota error before text discards primary metadata, after text it never mixes replies", async t => {
+  t.mock.method(console, "error", () => {});
+  for (const partial of [false, true]) {
+    let calls = 0;
+    await withChatServer(async () => {
+      if (++calls > 1) return streamResponse(geminiSseEvent("Backup", "STOP"));
+      const prefix = partial ? geminiSseEvent("Started") :
+        sseData({ modelVersion: "gemini-helium", usageMetadata: { totalTokenCount: 99 } });
+      return streamResponse(prefix + sseData(quotaError));
+    }, 2_000, async port => {
+      const events = parseEvents(await postChat(port));
+      if (partial) {
+        assert.equal(calls, 1);
+        assert.equal(events[0].text, "Started");
+        assert.equal(events.at(-1).type, "error");
+      } else {
+        assert.equal(calls, 2);
+        assert.equal(events[0].text, "Backup");
+        assert.equal(events.at(-1).modelVersion, undefined);
+        assert.equal(events.at(-1).tokenInfo.totalTokenCount, 0);
+      }
+    });
+  }
+});
+
+test("both models limited returns 429 without loops and cannot bypass turn 26", async t => {
+  t.mock.method(console, "error", () => {});
+  const paths: string[] = [];
+  await withChatServer(async input => {
+    paths.push(new URL(String(input)).pathname);
+    return limited();
+  }, 2_000, async port => {
+    const user = { role: "user", content: "Hello" };
+    assert.equal((await postChat(port, Array(25).fill(user))).status, 429);
+    assert.equal((await postChat(port, Array(26).fill(user))).status, 400);
+    assert.deepEqual(paths, [heliumPath, flashLitePath]);
+    process.env.GEMINI_MODEL = "custom-model";
+    assert.equal((await postChat(port)).status, 429);
+    assert.equal(paths.length, 3);
+    assert.match(paths[2], /\/models\/custom-model:streamGenerateContent$/);
+  });
+});
+
 test("one temporary 503 before streaming can recover without duplicate text", async () => {
   let calls = 0;
   const upstreamFetch: typeof fetch = async (input) => {

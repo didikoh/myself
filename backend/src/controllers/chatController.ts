@@ -29,11 +29,14 @@ interface TokenInfo {
   finishReason: string;
 }
 
+type FallbackReason = "rate_limit" | "rate_limit_cooldown";
+
 type ChatStreamEvent =
   | { type: "delta"; text: string }
   | {
       type: "done";
       modelVersion?: string;
+      fallbackReason?: FallbackReason;
       tokenInfo: TokenInfo;
       contextInfo: {
         dataUpdatedAt: string;
@@ -47,6 +50,8 @@ const MAX_REQUEST_MESSAGES = MAX_CHAT_TURNS * 2;
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_MESSAGE_CHARACTERS = 4_000;
 const DEFAULT_GEMINI_MODEL = "gemini-helium";
+const QUOTA_FALLBACK_MODEL = "gemini-3.5-flash-lite";
+const HELIUM_COOLDOWN_MS = 60_000;
 const DEFAULT_GEMINI_REQUEST_TIMEOUT_MS = 60_000;
 const MAX_GEMINI_REQUEST_TIMEOUT_MS = 120_000;
 
@@ -231,10 +236,21 @@ function writeStreamEvent(res: Response, event: ChatStreamEvent) {
   }
 }
 
+// GenerateContent and Interactions throw different error classes.
+function upstreamStatus(error: unknown) {
+  return error instanceof Error && "status" in error ? error.status : undefined;
+}
+
 // Both SDK endpoints feed the same client stream.
 async function* interactionChunks(events: AsyncIterable<Interactions.InteractionSSEEvent>) {
   for await (const event of events) {
-    if (event.event_type === "error") throw new Error("Gemini interaction failed");
+    if (event.event_type === "error") {
+      const code = event.error?.code?.toLowerCase();
+      if (code === "429" || code === "resource_exhausted" || code === "rate_limit_exceeded") {
+        throw new ApiError({ status: 429, message: "Gemini interaction rate limited" });
+      }
+      throw new Error("Gemini interaction failed");
+    }
     if (event.event_type === "step.delta" && event.delta.type === "text") {
       yield { text: event.delta.text };
     }
@@ -265,10 +281,18 @@ async function* openGeminiStream(
   systemInstruction: string,
   signal: AbortSignal,
   timeoutMs: number,
+  allowRetry: boolean,
 ) {
   const isHelium = model === DEFAULT_GEMINI_MODEL;
-  const client = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: isHelium ? "v1beta" : undefined } });
-  const maxOutputTokens = isHelium ? 32_768 : 1_000;
+  const isFlashLite = model === QUOTA_FALLBACK_MODEL;
+  const client = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      apiVersion: isHelium || isFlashLite ? "v1beta" : undefined,
+      retryOptions: { attempts: 1 },
+    },
+  });
+  const maxOutputTokens = isHelium ? 32_768 : isFlashLite ? 4_096 : 1_000;
   const categories = [
     HarmCategory.HARM_CATEGORY_HARASSMENT,
     HarmCategory.HARM_CATEGORY_HATE_SPEECH,
@@ -309,7 +333,8 @@ async function* openGeminiStream(
     return;
   } catch (error) {
     const temporary = error instanceof ApiError && [502, 503, 504].includes(error.status);
-    if (signal.aborted || started || (!temporary && !firstAttempt.signal.aborted)) throw error;
+    if (!allowRetry || signal.aborted || started || upstreamStatus(error) === 429 ||
+        (!temporary && !firstAttempt.signal.aborted)) throw error;
     if (temporary) await delay(500, undefined, { signal });
   } finally {
     clearTimeout(firstTextTimer);
@@ -337,6 +362,63 @@ async function* openGeminiStream(
     })),
   }, { signal, retries: { strategy: "none" } });
   yield* interactionChunks(events);
+}
+
+// Keep token counts and provider metadata local to the attempt that answered.
+async function streamReply(
+  stream: ReturnType<typeof openGeminiStream>,
+  res: Response,
+  abortController: AbortController,
+) {
+  let reply = "";
+  let modelVersion: string | undefined;
+  const tokenInfo: TokenInfo = {
+    promptTokenCount: 0,
+    candidatesTokenCount: 0,
+    totalTokenCount: 0,
+    finishReason: "UNKNOWN",
+  };
+
+  for await (const chunk of stream) {
+    abortController.signal.throwIfAborted();
+
+    // Only report a version supplied by Gemini, even if the request used an alias.
+    modelVersion = chunk.modelVersion || modelVersion;
+    // The SDK can deliver usage and the stop reason in separate chunks.
+    const usage = chunk.usageMetadata;
+    if (usage) {
+      tokenInfo.promptTokenCount = usage.promptTokenCount ?? tokenInfo.promptTokenCount;
+      tokenInfo.candidatesTokenCount = usage.candidatesTokenCount ?? tokenInfo.candidatesTokenCount;
+      tokenInfo.totalTokenCount = usage.totalTokenCount ?? tokenInfo.totalTokenCount;
+    }
+    const reason = "finishReason" in chunk ? chunk.finishReason
+      : "candidates" in chunk ? chunk.candidates?.[0]?.finishReason : undefined;
+    const blocked = "promptFeedback" in chunk ? chunk.promptFeedback?.blockReason : undefined;
+    tokenInfo.finishReason = reason ?? blocked ?? tokenInfo.finishReason;
+
+    let chunkText = chunk.text;
+    if (!chunkText) continue;
+
+    // The browser sends this reply back as a message on the next turn.
+    const remaining = MAX_MESSAGE_CHARACTERS - reply.length;
+    const truncated = chunkText.length > remaining;
+    if (truncated) {
+      // Avoid splitting a UTF-16 surrogate pair at the truncation point.
+      chunkText = remaining > 0
+        ? chunkText.slice(0, remaining - 1).replace(/[\uD800-\uDBFF]$/, "") + "…"
+        : "";
+    }
+    if (chunkText) {
+      reply += chunkText;
+      writeStreamEvent(res, { type: "delta", text: chunkText });
+    }
+    if (truncated) {
+      tokenInfo.finishReason = "MAX_CHARACTERS";
+      abortController.abort();
+      break;
+    }
+  }
+  return { reply, modelVersion, tokenInfo };
 }
 
 export async function handleChat(req: Request, res: Response) {
@@ -380,61 +462,36 @@ export async function handleChat(req: Request, res: Response) {
 
     const contents = buildGeminiHistory(messages);
     contents.push({ role: "user", parts: [{ text: lastUserMessage.content }] });
-    const stream = openGeminiStream(
-      apiKey, modelName, contents, `${systemPrompt}\n\n${retrieved.context}`, abortController.signal,
-      requestTimeoutMs,
+    const generate = (model: string, allowRetry: boolean) => streamReply(
+      openGeminiStream(
+        apiKey, model, contents, `${systemPrompt}\n\n${retrieved.context}`,
+        abortController.signal, requestTimeoutMs, allowRetry,
+      ),
+      res,
+      abortController,
     );
 
-    let reply = "";
-    let modelVersion: string | undefined;
-    const tokenInfo: TokenInfo = {
-      promptTokenCount: 0,
-      candidatesTokenCount: 0,
-      totalTokenCount: 0,
-      finishReason: "UNKNOWN",
-    };
-
-    for await (const chunk of stream) {
-      if (clientDisconnected) {
-        return;
-      }
-
-      // Only report a version supplied by Gemini, even if the request used an alias.
-      modelVersion = chunk.modelVersion || modelVersion;
-      // The SDK can deliver usage and the stop reason in separate chunks.
-      const usage = chunk.usageMetadata;
-      if (usage) {
-        tokenInfo.promptTokenCount = usage.promptTokenCount ?? tokenInfo.promptTokenCount;
-        tokenInfo.candidatesTokenCount = usage.candidatesTokenCount ?? tokenInfo.candidatesTokenCount;
-        tokenInfo.totalTokenCount = usage.totalTokenCount ?? tokenInfo.totalTokenCount;
-      }
-      const reason = "finishReason" in chunk ? chunk.finishReason
-        : "candidates" in chunk ? chunk.candidates?.[0]?.finishReason : undefined;
-      const blocked = "promptFeedback" in chunk ? chunk.promptFeedback?.blockReason : undefined;
-      tokenInfo.finishReason = reason ?? blocked ?? tokenInfo.finishReason;
-
-      let chunkText = chunk.text;
-      if (!chunkText) continue;
-
-      // The browser sends this reply back as a message on the next turn.
-      const remaining = MAX_MESSAGE_CHARACTERS - reply.length;
-      const truncated = chunkText.length > remaining;
-      if (truncated) {
-        // Avoid splitting a UTF-16 surrogate pair at the truncation point.
-        chunkText = remaining > 0
-          ? chunkText.slice(0, remaining - 1).replace(/[\uD800-\uDBFF]$/, "") + "…"
-          : "";
-      }
-      if (chunkText) {
-        reply += chunkText;
-        writeStreamEvent(res, { type: "delta", text: chunkText });
-      }
-      if (truncated) {
-        tokenInfo.finishReason = "MAX_CHARACTERS";
-        abortController.abort();
-        break;
+    // Each warm instance remembers a recent 429. A new instance can try
+    // Helium independently. No request can select a model via its payload.
+    const useHelium = modelName === DEFAULT_GEMINI_MODEL;
+    let fallbackReason: FallbackReason | undefined;
+    let result: Awaited<ReturnType<typeof streamReply>> | undefined;
+    if (useHelium && Date.now() < req.app.locals.heliumRetryAt) {
+      fallbackReason = "rate_limit_cooldown";
+    } else {
+      try {
+        result = await generate(modelName, true);
+      } catch (error) {
+        if (!useHelium || upstreamStatus(error) !== 429 || res.headersSent ||
+            abortController.signal.aborted) throw error;
+        req.app.locals.heliumRetryAt = Date.now() + HELIUM_COOLDOWN_MS;
+        fallbackReason = "rate_limit";
       }
     }
+
+    // A fallback is the same turn with the same deadline and transcript.
+    // Once any text is visible we never replace it with another answer.
+    const { reply, modelVersion, tokenInfo } = result ?? await generate(QUOTA_FALLBACK_MODEL, false);
 
     if (clientDisconnected) {
       return;
@@ -452,7 +509,8 @@ export async function handleChat(req: Request, res: Response) {
     }
 
     console.log("Chat request completed", {
-      model: modelName,
+      model: fallbackReason ? QUOTA_FALLBACK_MODEL : modelName,
+      fallbackReason,
       modelVersion,
       retrievedSections: retrieved.chunks.map((chunk) => chunk.id),
       retrievedCharacters: retrieved.totalCharacters,
@@ -462,6 +520,7 @@ export async function handleChat(req: Request, res: Response) {
     writeStreamEvent(res, {
       type: "done",
       modelVersion,
+      fallbackReason,
       tokenInfo,
       contextInfo: {
         dataUpdatedAt: portfolioDataUpdatedAt,
@@ -493,7 +552,7 @@ export async function handleChat(req: Request, res: Response) {
       return res.end();
     }
 
-    const status = error instanceof Error && "status" in error ? error.status : undefined;
+    const status = upstreamStatus(error);
     if (requestTimedOut || status === 504) return res.status(504).json({ error: "The response timed out. Please try again." });
     if (status === 429 || status === 503 || status === 502) {
       return res.status(status).json({ error: "Chat is busy. Please try again later." });

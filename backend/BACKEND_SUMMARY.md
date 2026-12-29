@@ -243,6 +243,7 @@ Key Features:
 - Missing messages array: 400 error
 - Last message not from user: 400 error
 - Before streaming, upstream errors return HTTP 502, 503 or 429, and timeouts return HTTP 504. An initial 502, 503, 504 or a Helium stall before the first text allows one retry within the original deadline.
+- On a Helium 429 before the first text, `handleChat` switches the same turn to `gemini-3.5-flash-lite` once. That instance uses Flash-Lite for 60 seconds and then tries Helium again. See [the backend README](README.md#customization) for the stream metadata and limits.
 - After streaming starts, failures produce a final `error` event.
 
 ### 3. Chat Routes (src/routes/chat.ts)
